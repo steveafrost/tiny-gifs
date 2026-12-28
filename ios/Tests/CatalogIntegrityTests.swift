@@ -155,6 +155,48 @@ final class CatalogIntegrityTests: XCTestCase {
         XCTAssertTrue(requests.isCurrent(searchPage))
     }
 
+    func testMessagesPagingRequestsEachProviderPageOnceInOrder() throws {
+        var paging = TinyGIFPaging()
+        var requested: [String] = []
+        for _ in 0..<3 {
+            let url = KlipyService.requestURL(apiKey: "test-key", query: nil, limit: 24, page: paging.nextPage)
+            let page = try XCTUnwrap(
+                URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first { $0.name == "page" }?.value
+            )
+            requested.append(page)
+            paging.advance()
+        }
+        XCTAssertEqual(requested, ["1", "2", "3"], "The drawer must not request provider page 1 twice")
+        paging.reset()
+        XCTAssertEqual(paging.nextPage, 1, "A new search or retry must start again at provider page 1")
+    }
+
+    func testKeyboardEmptySearchSubmissionCancelsAnOlderSearch() {
+        var session = KeyboardSearchSession()
+        let cat = session.submit("cat")
+        XCTAssertNotNil(cat)
+        XCTAssertTrue(session.isCurrent(cat!))
+
+        let empty = session.submit("   ")
+        XCTAssertNil(empty)
+        XCTAssertFalse(session.isCurrent(cat!), "A cleared query must not let the older search replace the strip")
+
+        let dog = session.submit("dog")
+        XCTAssertNotNil(dog)
+        XCTAssertTrue(session.isCurrent(dog!))
+        XCTAssertFalse(session.isCurrent(cat!))
+    }
+
+    func testKeyboardCopyGenerationKeepsOnlyTheLatestSelection() {
+        var copies = KeyboardCopyGeneration()
+        let first = copies.begin()
+        let second = copies.begin()
+
+        XCTAssertFalse(copies.isCurrent(first), "A slower earlier copy must not overwrite the pasteboard")
+        XCTAssertTrue(copies.isCurrent(second))
+    }
+
     func testMessagesRendererUsesA288PixelStickerCanvasForAConsistentSmallFootprint() throws {
         let sourceURL = try animatedGIF(frameCount: 30)
         defer { try? FileManager.default.removeItem(at: sourceURL) }

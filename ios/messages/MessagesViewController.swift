@@ -142,7 +142,7 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
     private var items: [GIFPickerItem] = []
     private let pageSize = 24
     private var activeQuery: String?
-    private var nextPage = 1
+    private var paging = TinyGIFPaging()
     private var isLoadingPage = false
     private var canLoadMore = true
     private var requestGeneration = TinyGIFRequestGeneration()
@@ -200,7 +200,7 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
         pageTask = nil
         _ = requestGeneration.begin()
         activeQuery = query
-        nextPage = 0
+        paging.reset()
         canLoadMore = true
         isLoadingPage = false
         showLoading(message: status)
@@ -212,7 +212,7 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
         pageTask = nil
         _ = requestGeneration.begin()
         isLoadingPage = false
-        nextPage = 0
+        paging.reset()
         canLoadMore = false
         showUnavailable(message: message)
     }
@@ -234,7 +234,7 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
         isLoadingPage = true
         let request = requestGeneration.current
         let query = activeQuery
-        let pageNumber = nextPage
+        let pageNumber = paging.nextPage
         pageTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -251,7 +251,7 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
                 }
                 self.pageTask = nil
                 self.isLoadingPage = false
-                self.nextPage += 1
+                self.paging.advance()
                 self.canLoadMore = page.hasNext
                 guard !loaded.isEmpty else {
                     if self.items.isEmpty { self.showUnavailable(message: "No GIFs found — try another search") }

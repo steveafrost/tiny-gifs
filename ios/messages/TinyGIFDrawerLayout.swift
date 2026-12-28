@@ -24,6 +24,22 @@ enum TinyGIFDrawerLayout {
 
 }
 
+/// Provider pages are 1-based. Keeping the counter here prevents the first
+/// request from asking for page 0, which the service clamps to page 1 and
+/// repeats when the counter advances to 1.
+struct TinyGIFPaging {
+    private(set) var nextPage = 1
+
+    mutating func reset() {
+        nextPage = 1
+    }
+
+    /// Advance only after the page loads, so a failed page is retried.
+    mutating func advance() {
+        nextPage += 1
+    }
+}
+
 struct TinyGIFRequestGeneration {
     private(set) var current: UInt = 0
 
