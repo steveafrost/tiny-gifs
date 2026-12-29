@@ -1,16 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { resolveInstallUrl } from '../lib/installUrl.js'
 
-const configuredUrl = import.meta.env.VITE_INSTALL_URL?.trim()
-
-function isSafeInstallUrl(value: string | undefined): value is string {
-  if (!value) return false
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' || url.protocol === 'http:'
-  } catch {
-    return false
-  }
-}
+const configuredUrl = resolveInstallUrl(import.meta.env.VITE_INSTALL_URL)
 
 type InstallCtaProps = {
   children: ReactNode
@@ -31,7 +22,7 @@ export function InstallCta({ children, className = '' }: InstallCtaProps) {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [isOpen])
 
-  if (isSafeInstallUrl(configuredUrl)) {
+  if (configuredUrl) {
     return <a className={className} href={configuredUrl} target="_blank" rel="noopener noreferrer">{children}</a>
   }
 
