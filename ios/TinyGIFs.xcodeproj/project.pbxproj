@@ -66,6 +66,14 @@
 		1A00000000000000000000B31 /* KlipyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000024 /* KlipyService.swift */; };
 		1A00000000000000000000B32 /* KlipyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000024 /* KlipyService.swift */; };
 		1A00000000000000000000B33 /* MessagesViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000027 /* MessagesViewController.swift */; };
+		1A00000000000000000000V0 /* lol.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000030 /* lol.png */; };
+		1A00000000000000000000V1 /* nope.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000031 /* nope.png */; };
+		1A00000000000000000000V2 /* omg.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000032 /* omg.png */; };
+		1A00000000000000000000V3 /* brb.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000033 /* brb.png */; };
+		1A00000000000000000000V4 /* perfect.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000034 /* perfect.png */; };
+		1A00000000000000000000V5 /* yes.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000035 /* yes.png */; };
+		1A00000000000000000000V6 /* yikes.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000036 /* yikes.png */; };
+		1A00000000000000000000V7 /* tiny-clap.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000037 /* tiny-clap.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -466,6 +474,14 @@
 				1A00000000000000000000K5 /* yes.gif in Resources */,
 				1A00000000000000000000K6 /* yikes.gif in Resources */,
 				1A00000000000000000000K7 /* tiny-clap.gif in Resources */,
+				1A00000000000000000000V0 /* lol.png in Resources */,
+				1A00000000000000000000V1 /* nope.png in Resources */,
+				1A00000000000000000000V2 /* omg.png in Resources */,
+				1A00000000000000000000V3 /* brb.png in Resources */,
+				1A00000000000000000000V4 /* perfect.png in Resources */,
+				1A00000000000000000000V5 /* yes.png in Resources */,
+				1A00000000000000000000V6 /* yikes.png in Resources */,
+				1A00000000000000000000V7 /* tiny-clap.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -100,31 +100,195 @@ final class CatalogIntegrityTests: XCTestCase {
     }
 
     @MainActor
-    func testKeyboardContentFitsCompactKeyboardHeights() throws {
-        for height in [291.0, 260.0, 240.0, 216.0] {
-            let controller = KeyboardViewController()
-            controller.loadViewIfNeeded()
-            controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: height)
-            controller.view.setNeedsLayout()
-            controller.view.layoutIfNeeded()
-            controller.view.layoutIfNeeded()
+    func testKeyboardContentFitsCompactAndRegularKeyboardHeights() throws {
+        for width in [402.0, 320.0] {
+            for height in [291.0, 261.0, 260.0, 259.0, 240.0, 216.0, 197.0] {
+                let controller = makeKeyboard(height: height, width: width)
+                controller.fullAccessProvider = { true }
+                controller.viewWillAppear(false)
 
-            let root = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
-            let visibleRows = root.arrangedSubviews.filter { !$0.isHidden }
-            let contentBottom = visibleRows.map(\.frame.maxY).max() ?? 0
-            XCTAssertLessThanOrEqual(contentBottom, root.bounds.maxY + 0.5, "Keyboard rows must fit at height \(height)")
-
-            if height >= 260 {
-                XCTAssertEqual(visibleRows.count, 5)
-                XCTAssertGreaterThanOrEqual(visibleRows[2].frame.height, 42, "The reaction/KLIPY strip must keep its height at \(height)")
-                XCTAssertGreaterThanOrEqual(visibleRows[3].frame.height, 112, "The three character rows must not compress at \(height)")
-                XCTAssertGreaterThanOrEqual(visibleRows[4].frame.height, 34, "The command row must remain usable at \(height)")
-            } else {
-                XCTAssertEqual(visibleRows.count, 3, "Compact height should hide the search and GIF strip at \(height)")
-                XCTAssertGreaterThanOrEqual(visibleRows[1].frame.height, 112, "The three character rows must not compress in compact mode at \(height)")
-                XCTAssertGreaterThanOrEqual(visibleRows[2].frame.height, 34, "The command row must remain usable in compact mode at \(height)")
+                let root = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+                let visibleRows = root.arrangedSubviews.filter { !$0.isHidden }
+                let contentBottom = visibleRows.map(\.frame.maxY).max() ?? 0
+                XCTAssertEqual(visibleRows.count, 5, "All five rows must stay visible at \(height)x\(width)")
+                XCTAssertLessThanOrEqual(
+                    contentBottom, root.bounds.maxY + 0.5,
+                    "Keyboard rows must fit at height \(height), width \(width)"
+                )
+                let compact = height < 260
+                XCTAssertGreaterThanOrEqual(visibleRows[0].frame.height, 16.5, "Header must not compress at \(height)")
+                XCTAssertGreaterThanOrEqual(visibleRows[1].frame.height, compact ? 26 : 32, "Search row at \(height)")
+                XCTAssertGreaterThanOrEqual(visibleRows[2].frame.height, compact ? 30 : 40, "GIF strip at \(height)")
+                XCTAssertGreaterThanOrEqual(visibleRows[3].frame.height, compact ? 82 : 104, "Character rows at \(height)")
+                XCTAssertGreaterThanOrEqual(visibleRows[4].frame.height, compact ? 26 : 32, "Command row at \(height)")
             }
         }
+    }
+
+    @MainActor
+    func testKeyboardCompactLayoutKeepsSearchStripTypingAndGlobeAt197pt() throws {
+        let controller = makeKeyboard(height: 197, width: 402)
+        controller.fullAccessProvider = { true }
+        controller.viewWillAppear(false)
+
+        let searchRow = try XCTUnwrap(viewWithIdentifier("tiny-gifs.keyboard.search", in: controller.view)?.superview)
+        let strip = try XCTUnwrap(viewWithIdentifier("tiny-gifs.keyboard.strip", in: controller.view) as? UIStackView)
+        let characterRows = try XCTUnwrap(viewWithIdentifier("tiny-gifs.keyboard.keys", in: controller.view) as? UIStackView)
+        let commandRow = try XCTUnwrap(viewWithIdentifier("tiny-gifs.keyboard.commands", in: controller.view) as? UIStackView)
+        let root = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+
+        XCTAssertFalse(searchRow.isHidden)
+        XCTAssertFalse(strip.isHidden)
+        XCTAssertEqual(strip.arrangedSubviews.count, 8, "Starter reactions remain reachable")
+        XCTAssertEqual(characterRows.arrangedSubviews.count, 3)
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "q" })
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "Next keyboard" })
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "Return" })
+        XCTAssertLessThanOrEqual(
+            commandRow.frame.maxY, root.bounds.maxY + 0.5,
+            "Command row stays within the compact keyboard"
+        )
+    }
+
+    @MainActor
+    func testKeyboardCompactTypographyAndGlobeSurviveLayerSwitchingAt197pt() throws {
+        let controller = makeKeyboard(height: 197, width: 402)
+        controller.fullAccessProvider = { true }
+        controller.viewWillAppear(false)
+        let layerButton = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.layer", in: controller.view) as? UIButton
+        )
+        let root = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+
+        layerButton.sendActions(for: .touchUpInside)
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "1" })
+        controller.view.layoutIfNeeded()
+        XCTAssertLessThanOrEqual(
+            root.arrangedSubviews.map(\.frame.maxY).max() ?? 0,
+            root.bounds.maxY + 0.5,
+            "Number layer must fit at 197 pt"
+        )
+        layerButton.sendActions(for: .touchUpInside)
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "?" })
+        layerButton.sendActions(for: .touchUpInside)
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "q" })
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "Next keyboard" })
+    }
+
+    @MainActor
+    func testKeyboardFullAccessOffKeepsTypingAndBlocksCopyAt197pt() throws {
+        UIPasteboard.general.items = []
+        let controller = makeKeyboard(height: 197, width: 402)
+        controller.fullAccessProvider = { false }
+        controller.isConfiguredProvider = { true }
+        controller.viewWillAppear(false)
+
+        let status = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.status", in: controller.view) as? UILabel
+        )
+        XCTAssertEqual(status.text, "Typing stays local")
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "q" })
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "Next keyboard" })
+
+        let strip = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.strip", in: controller.view) as? UIStackView
+        )
+        let starter = try XCTUnwrap(strip.arrangedSubviews.first as? UIButton)
+        starter.sendActions(for: .touchUpInside)
+        XCTAssertEqual(status.text, "Turn on Full Access to copy. Typing stays local.")
+        XCTAssertNil(UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif"))
+
+        let searchButton = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.searchButton", in: controller.view) as? UIButton
+        )
+        searchButton.sendActions(for: .touchUpInside)
+        XCTAssertEqual(status.text, "Full Access enables KLIPY search. Typing stays local.")
+    }
+
+    @MainActor
+    func testKeyboardFullAccessToggleUpdatesStatusAt197pt() throws {
+        let controller = makeKeyboard(height: 197, width: 402)
+        var granted = false
+        controller.fullAccessProvider = { granted }
+        controller.viewWillAppear(false)
+        let status = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.status", in: controller.view) as? UILabel
+        )
+        XCTAssertEqual(status.text, "Typing stays local")
+
+        granted = true
+        controller.viewWillAppear(false)
+        XCTAssertEqual(status.text, "Search KLIPY or tap a starter")
+        XCTAssertNotNil(allButtons(in: controller.view).first { $0.accessibilityLabel == "Next keyboard" })
+
+        granted = false
+        controller.viewWillAppear(false)
+        XCTAssertEqual(status.text, "Typing stays local")
+    }
+
+    @MainActor
+    func testKeyboardFullAccessOnShowsFixtureResultsAndCopiesAt197pt() async throws {
+        UIPasteboard.general.items = []
+        let controller = makeKeyboard(height: 197, width: 402)
+        controller.fullAccessProvider = { true }
+        controller.isConfiguredProvider = { true }
+        controller.mediaProcessingEnabledProvider = { true }
+        controller.searchPageLoader = { _ in
+            try self.klipyPage(ids: ["1", "2", "3", "4", "5", "6", "7", "8"], hasNext: false)
+        }
+        controller.viewWillAppear(false)
+
+        let status = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.status", in: controller.view) as? UILabel
+        )
+        let strip = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.strip", in: controller.view) as? UIStackView
+        )
+        let root = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        XCTAssertEqual(status.text, "Search KLIPY or tap a starter")
+
+        // Starter copy with Full Access on.
+        let starter = try XCTUnwrap(strip.arrangedSubviews.first as? UIButton)
+        starter.sendActions(for: .touchUpInside)
+        await waitUntil(timeout: 6) {
+            UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif") != nil
+                && status.text?.hasPrefix("Copied") == true
+        }
+        XCTAssertNotNil(UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif"))
+        XCTAssertEqual(status.text, "Copied — paste in the conversation ✓")
+
+        // Fixture KLIPY results in the strip at 197 pt.
+        UIPasteboard.general.items = []
+        let searchField = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.search", in: controller.view) as? UITextField
+        )
+        searchField.text = "cat"
+        let searchButton = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.searchButton", in: controller.view) as? UIButton
+        )
+        searchButton.sendActions(for: .touchUpInside)
+        await waitUntil { strip.arrangedSubviews.count == 8 && strip.arrangedSubviews.first?.accessibilityLabel == "Title 1" }
+        XCTAssertEqual(strip.arrangedSubviews.count, 8)
+        XCTAssertEqual(strip.arrangedSubviews.first?.accessibilityLabel, "Title 1")
+        XCTAssertEqual(status.text, "Powered By KLIPY — tap to copy")
+        controller.view.layoutIfNeeded()
+        XCTAssertLessThanOrEqual(
+            root.arrangedSubviews.map(\.frame.maxY).max() ?? 0,
+            root.bounds.maxY + 0.5,
+            "Fixture results must still fit at 197 pt"
+        )
+
+        // Copy a fixture KLIPY result.
+        let source = try animatedGIF(frameCount: 2)
+        controller.klipySourceURLProvider = { _ in source }
+        let resultButton = try XCTUnwrap(strip.arrangedSubviews.first as? UIButton)
+        resultButton.sendActions(for: .touchUpInside)
+        await waitUntil(timeout: 6) {
+            UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif") != nil
+                && status.text?.hasPrefix("Copied") == true
+        }
+        XCTAssertNotNil(UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif"))
+        XCTAssertEqual(status.text, "Copied — paste in the conversation ✓")
     }
 
     func testMessagesDrawerRequestsExpandedPresentationWithoutAPartialRowLimit() {
@@ -195,6 +359,20 @@ final class CatalogIntegrityTests: XCTestCase {
 
         XCTAssertFalse(copies.isCurrent(first), "A slower earlier copy must not overwrite the pasteboard")
         XCTAssertTrue(copies.isCurrent(second))
+    }
+
+    func testKeyboardExtensionShipsStarterPreviewPNGs() throws {
+        let appBundleURL = Bundle(for: type(of: self)).bundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let keyboardBundleURL = appBundleURL.appendingPathComponent("PlugIns/TinyGIFsKeyboard.appex")
+        let keyboardBundle = try XCTUnwrap(Bundle(url: keyboardBundleURL))
+        for reaction in ReactionCatalog.all {
+            XCTAssertNotNil(
+                keyboardBundle.url(forResource: reaction.rawValue, withExtension: "png"),
+                "Keyboard extension must ship \(reaction.id).png for its starter tiles"
+            )
+        }
     }
 
     func testMessagesDrawerDoesNotClaimSentWhenMessagesOnlyStagesTheGIF() {
@@ -756,10 +934,39 @@ final class CatalogIntegrityTests: XCTestCase {
 
     private func klipyPage(ids: [String], hasNext: Bool) throws -> KlipyPage {
         let items = ids.map { id in
-            "{\"id\":\"\(id)\",\"slug\":\"item-\(id)\",\"type\":\"gif\",\"title\":\"Title \(id)\",\"file\":{\"sm\":{\"gif\":{\"url\":\"https://static.klipy.com/\(id)-preview.gif\"}},\"hd\":{\"gif\":{\"url\":\"https://static.klipy.com/\(id)-full.gif\"}}}}"
+            "{\"id\":\"\(id)\",\"slug\":\"item-\(id)\",\"type\":\"gif\",\"title\":\"Title \(id)\",\"file\":{\"sm\":{\"gif\":{\"url\":\"https://invalid.invalid/\(id)-preview.gif\"}},\"hd\":{\"gif\":{\"url\":\"https://invalid.invalid/\(id)-full.gif\"}}}}"
         }.joined(separator: ",")
         let json = "{\"result\":true,\"data\":{\"has_next\":\(hasNext),\"data\":[\(items)]}}"
         return try JSONDecoder().decode(KlipyPage.self, from: Data(json.utf8))
+    }
+
+    @MainActor
+    private func makeKeyboard(height: CGFloat, width: CGFloat) -> KeyboardViewController {
+        let controller = KeyboardViewController()
+        controller.loadViewIfNeeded()
+        controller.resourceBundle = Bundle(for: type(of: self))
+        controller.view.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+        controller.view.layoutIfNeeded()
+        return controller
+    }
+
+    private func viewWithIdentifier(_ identifier: String, in root: UIView) -> UIView? {
+        if root.accessibilityIdentifier == identifier { return root }
+        for subview in root.subviews {
+            if let match = viewWithIdentifier(identifier, in: subview) { return match }
+        }
+        return nil
+    }
+
+    private func allButtons(in view: UIView) -> [UIButton] {
+        var buttons: [UIButton] = []
+        if let button = view as? UIButton { buttons.append(button) }
+        for subview in view.subviews {
+            buttons.append(contentsOf: allButtons(in: subview))
+        }
+        return buttons
     }
 
     @MainActor
