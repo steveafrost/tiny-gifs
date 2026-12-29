@@ -77,9 +77,12 @@ final class KeyboardViewController: UIInputViewController {
         attribution.textAlignment = .right
         attribution.accessibilityLabel = "Powered by KLIPY"
         attribution.isAccessibilityElement = true
+        attribution.adjustsFontSizeToFitWidth = true
+        attribution.minimumScaleFactor = 0.7
         attribution.setContentHuggingPriority(.required, for: .horizontal)
+        attribution.setContentCompressionResistancePriority(.required, for: .horizontal)
         header.addArrangedSubview(attribution)
-        attribution.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        attribution.widthAnchor.constraint(equalToConstant: 84).isActive = true
         root.addArrangedSubview(header)
 
         searchRow.axis = .horizontal

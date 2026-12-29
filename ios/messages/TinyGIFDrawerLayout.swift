@@ -22,6 +22,18 @@ enum TinyGIFDrawerLayout {
         succeeded
     }
 
+    /// Apple's send completion only accepts the sticker for the compose field;
+    /// automatic delivery is not guaranteed, so copy must not claim "sent".
+    static let addedStatusMessage = "GIF added. Tap Send"
+
+}
+
+enum TinyGIFPickerAccessibility {
+    static func sendLabel(forTitle title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = trimmed.isEmpty ? "KLIPY GIF" : trimmed
+        return base.lowercased().hasSuffix("gif") ? "Send \(base)" : "Send \(base) GIF"
+    }
 }
 
 /// Provider pages are 1-based. Keeping the counter here prevents the first
@@ -64,5 +76,23 @@ struct TinyGIFSendState {
 
     mutating func finish() {
         isSending = false
+    }
+}
+
+/// Tracks whether a prepared GIF still belongs to the current send attempt.
+struct TinyGIFSendContext {
+    private(set) var generation: UInt = 0
+
+    mutating func begin() -> UInt {
+        generation &+= 1
+        return generation
+    }
+
+    mutating func invalidate() {
+        generation &+= 1
+    }
+
+    func isCurrent(_ token: UInt) -> Bool {
+        token == generation
     }
 }

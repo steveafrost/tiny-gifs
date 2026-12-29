@@ -197,6 +197,159 @@ final class CatalogIntegrityTests: XCTestCase {
         XCTAssertTrue(copies.isCurrent(second))
     }
 
+    func testMessagesDrawerDoesNotClaimSentWhenMessagesOnlyStagesTheGIF() {
+        XCTAssertEqual(TinyGIFDrawerLayout.addedStatusMessage, "GIF added. Tap Send")
+        XCTAssertFalse(TinyGIFDrawerLayout.addedStatusMessage.localizedCaseInsensitiveContains("sent"))
+    }
+
+    func testMessagesPickerAccessibilityDoesNotDuplicateGIF() {
+        XCTAssertEqual(TinyGIFPickerAccessibility.sendLabel(forTitle: "KLIPY GIF"), "Send KLIPY GIF")
+        XCTAssertEqual(TinyGIFPickerAccessibility.sendLabel(forTitle: "Hello"), "Send Hello GIF")
+        XCTAssertEqual(TinyGIFPickerAccessibility.sendLabel(forTitle: "Dance GIF"), "Send Dance GIF")
+        XCTAssertEqual(TinyGIFPickerAccessibility.sendLabel(forTitle: "   "), "Send KLIPY GIF")
+    }
+
+    @MainActor
+    func testStubbedConversationSendIsRejectedAfterConversationChanges() async throws {
+        let stickerURL = try animatedGIF(frameCount: 1)
+        defer { try? FileManager.default.removeItem(at: stickerURL) }
+        let original = StubTinyGIFConversation(key: "chat-a")
+        let current = StubTinyGIFConversation(key: "chat-b")
+
+        do {
+            try await TinyGIFMessageSender.send(
+                stickerURL: stickerURL,
+                localizedDescription: "Example GIF",
+                conversation: original,
+                currentConversation: { current },
+                isCancelled: { false }
+            )
+            XCTFail("A delayed send for another conversation must not reach Messages")
+        } catch let error as TinyGIFSendError {
+            XCTAssertEqual(error, .conversationChanged)
+        }
+        XCTAssertEqual(original.sendCount, 0)
+        XCTAssertEqual(current.sendCount, 0)
+    }
+
+    @MainActor
+    func testStubbedConversationSendIsRejectedWhenCancelled() async throws {
+        let stickerURL = try animatedGIF(frameCount: 1)
+        defer { try? FileManager.default.removeItem(at: stickerURL) }
+        let original = StubTinyGIFConversation(key: "chat-a")
+
+        do {
+            try await TinyGIFMessageSender.send(
+                stickerURL: stickerURL,
+                localizedDescription: "Example GIF",
+                conversation: original,
+                currentConversation: { original },
+                isCancelled: { true }
+            )
+            XCTFail("A cancelled send must not reach Messages")
+        } catch is CancellationError {
+            // Expected.
+        }
+        XCTAssertEqual(original.sendCount, 0)
+    }
+
+    @MainActor
+    func testStubbedConversationSendRunsWhenConversationIsStillActive() async throws {
+        let stickerURL = try animatedGIF(frameCount: 1)
+        defer { try? FileManager.default.removeItem(at: stickerURL) }
+        let original = StubTinyGIFConversation(key: "chat-a")
+
+        try await TinyGIFMessageSender.send(
+            stickerURL: stickerURL,
+            localizedDescription: "Example GIF",
+            conversation: original,
+            currentConversation: { original },
+            isCancelled: { false }
+        )
+        XCTAssertEqual(original.sendCount, 1)
+        XCTAssertEqual(original.sentSticker?.imageFileURL, stickerURL)
+    }
+
+    @MainActor
+    func testMessagesPickerShowsRetryAfterOfflineFailureAndRecovers() async throws {
+        let controller = TinyGIFPickerViewController()
+        controller.isConfigured = { true }
+        var attempts = 0
+        controller.loadPage = { _, _, _ in
+            attempts += 1
+            if attempts == 1 { throw KlipyServiceError.unavailable }
+            return try self.klipyPage(ids: ["1"], hasNext: false)
+        }
+        var statuses: [String] = []
+        var retryStates: [Bool] = []
+        controller.onStatusChange = { statuses.append($0) }
+        controller.onRetryAvailabilityChange = { retryStates.append($0) }
+        controller.loadViewIfNeeded()
+
+        controller.loadTrending()
+        await waitUntil { controller.isRetryAvailable }
+        XCTAssertTrue(controller.isRetryAvailable)
+        XCTAssertTrue(controller.items.isEmpty)
+        XCTAssertEqual(statuses.last, "KLIPY is unavailable — try again")
+        XCTAssertEqual(retryStates.last, true)
+        XCTAssertEqual(attempts, 1)
+
+        controller.retry()
+        await waitUntil { controller.items.count == 1 }
+        XCTAssertEqual(controller.items.count, 1)
+        XCTAssertFalse(controller.isRetryAvailable)
+        XCTAssertEqual(retryStates.last, false)
+        XCTAssertEqual(statuses.last, "Tap a tiny GIF to send it")
+        XCTAssertEqual(attempts, 2)
+    }
+
+    @MainActor
+    func testMessagesRetryKeepsTheFailedSearchQuery() async throws {
+        let controller = TinyGIFPickerViewController()
+        controller.isConfigured = { true }
+        var queries: [String?] = []
+        var attempts = 0
+        controller.loadPage = { query, _, _ in
+            attempts += 1
+            queries.append(query)
+            if attempts == 1 { throw KlipyServiceError.unavailable }
+            return try self.klipyPage(ids: ["9"], hasNext: false)
+        }
+        controller.loadViewIfNeeded()
+
+        controller.search("cat")
+        await waitUntil { controller.isRetryAvailable }
+        controller.retryIfNeeded()
+        await waitUntil { controller.items.count == 1 }
+
+        XCTAssertEqual(queries, ["cat", "cat"])
+        XCTAssertEqual(controller.items.first?.title, "Title 9")
+        XCTAssertFalse(controller.isRetryAvailable)
+    }
+
+    @MainActor
+    func testKeyboardAttributionFitsWithoutTruncationAtCompactHeight() throws {
+        for width in [390.0, 320.0] {
+            let controller = KeyboardViewController()
+            controller.loadViewIfNeeded()
+            controller.view.frame = CGRect(x: 0, y: 0, width: width, height: 197)
+            controller.view.setNeedsLayout()
+            controller.view.layoutIfNeeded()
+            controller.view.layoutIfNeeded()
+
+            let attribution = try XCTUnwrap(
+                allLabels(in: controller.view).first { $0.accessibilityLabel == "Powered by KLIPY" }
+            )
+            XCTAssertTrue(attribution.adjustsFontSizeToFitWidth)
+            let font = try XCTUnwrap(attribution.font)
+            let needed = (attribution.text! as NSString).size(withAttributes: [.font: font]).width
+            XCTAssertGreaterThanOrEqual(
+                attribution.bounds.width, needed,
+                "Attribution must fit without truncation at width \(width)"
+            )
+        }
+    }
+
     func testMessagesRendererUsesA288PixelStickerCanvasForAConsistentSmallFootprint() throws {
         let sourceURL = try animatedGIF(frameCount: 30)
         defer { try? FileManager.default.removeItem(at: sourceURL) }
@@ -601,11 +754,57 @@ final class CatalogIntegrityTests: XCTestCase {
         }
     }
 
+    private func klipyPage(ids: [String], hasNext: Bool) throws -> KlipyPage {
+        let items = ids.map { id in
+            "{\"id\":\"\(id)\",\"slug\":\"item-\(id)\",\"type\":\"gif\",\"title\":\"Title \(id)\",\"file\":{\"sm\":{\"gif\":{\"url\":\"https://static.klipy.com/\(id)-preview.gif\"}},\"hd\":{\"gif\":{\"url\":\"https://static.klipy.com/\(id)-full.gif\"}}}}"
+        }.joined(separator: ",")
+        let json = "{\"result\":true,\"data\":{\"has_next\":\(hasNext),\"data\":[\(items)]}}"
+        return try JSONDecoder().decode(KlipyPage.self, from: Data(json.utf8))
+    }
+
+    @MainActor
+    private func waitUntil(timeout: TimeInterval = 3, _ predicate: @MainActor () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !predicate() && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    private func allLabels(in view: UIView) -> [UILabel] {
+        var labels: [UILabel] = []
+        if let label = view as? UILabel { labels.append(label) }
+        for subview in view.subviews {
+            labels.append(contentsOf: allLabels(in: subview))
+        }
+        return labels
+    }
+
     private func dataSize(_ url: URL) throws -> Int { try Data(contentsOf: url).count }
 }
 
 @MainActor
+private final class StubTinyGIFConversation: TinyGIFConversationSending {
+    let tinyGIFConversationKey: String
+    private(set) var sentSticker: MSSticker?
+    private(set) var sendCount = 0
+
+    init(key: String) {
+        tinyGIFConversationKey = key
+    }
+
+    func send(
+        _ sticker: MSSticker,
+        completionHandler: (@Sendable (Error?) -> Void)?
+    ) {
+        sentSticker = sticker
+        sendCount += 1
+        completionHandler?(nil)
+    }
+}
+
+@MainActor
 private final class RecordingTinyGIFConversation: TinyGIFConversationSending {
+    let tinyGIFConversationKey = "recording"
     private(set) var sentSticker: MSSticker?
     private(set) var sendCount = 0
 

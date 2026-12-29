@@ -5,13 +5,27 @@ import UniformTypeIdentifiers
 
 @MainActor
 protocol TinyGIFConversationSending: AnyObject {
+    /// Identifies the conversation so a delayed send cannot land in a different chat.
+    var tinyGIFConversationKey: String { get }
     func send(
         _ sticker: MSSticker,
         completionHandler: (@Sendable (Error?) -> Void)?
     )
 }
 
-extension MSConversation: TinyGIFConversationSending {}
+extension MSConversation: TinyGIFConversationSending {
+    var tinyGIFConversationKey: String {
+        let remotes = remoteParticipantIdentifiers
+            .map(\.uuidString)
+            .sorted()
+            .joined(separator: ",")
+        return "\(localParticipantIdentifier.uuidString)|\(remotes)"
+    }
+}
+
+enum TinyGIFSendError: Error, Equatable {
+    case conversationChanged
+}
 
 @MainActor
 enum TinyGIFMessageSender {
@@ -27,6 +41,27 @@ enum TinyGIFMessageSender {
                 else { continuation.resume() }
             }
         }
+    }
+
+    /// Hands the prepared sticker to Messages only while the conversation captured
+    /// at tap time is still active and the send context has not been cancelled.
+    static func send(
+        stickerURL: URL,
+        localizedDescription: String,
+        conversation: TinyGIFConversationSending,
+        currentConversation: () -> TinyGIFConversationSending?,
+        isCancelled: () -> Bool
+    ) async throws {
+        guard !Task.isCancelled, !isCancelled() else { throw CancellationError() }
+        guard let currentConversation = currentConversation(),
+              currentConversation.tinyGIFConversationKey == conversation.tinyGIFConversationKey else {
+            throw TinyGIFSendError.conversationChanged
+        }
+        try await send(
+            stickerURL: stickerURL,
+            localizedDescription: localizedDescription,
+            conversation: conversation
+        )
     }
 
     /// Invoke from the selection callback, before yielding the user interaction.
