@@ -21,7 +21,7 @@ The migration uses KLIPY GIF API v1 for native and website search and trending. 
 
 ## Release
 
-Run `scripts/release-testflight.sh <number> --validate` to verify API access without accepting an unresolved media-processing approval. Archive/upload requires written approval (`KLIPY_MEDIA_PROCESSING_APPROVED=YES`) or internal-only testing (`KLIPY_INTERNAL_TESTING=YES`); `KLIPY_REVIEW_PENDING=YES` alone never enables media processing and is blocked for packaging. Review App Store privacy and metadata before a KLIPY release.
+Run `scripts/release-testflight.sh <number> --validate` to verify API access without accepting an unresolved media-processing approval. Archive/upload requires written approval (`KLIPY_MEDIA_PROCESSING_APPROVED=YES`). `KLIPY_REVIEW_PENDING=YES` and `KLIPY_INTERNAL_TESTING=YES` are metadata only: they never enable media processing and are blocked for packaging. Review App Store privacy and metadata before a KLIPY release.
 
 ## Current terms and privacy review
 
@@ -29,9 +29,9 @@ The KLIPY API Terms (last updated 2026-06-23) allow users to access, select, and
 
 See [KLIPY API documentation](https://docs.klipy.com/), [API terms](https://klipy.com/support/api-terms), and [privacy policy](https://klipy.com/support/privacy-policy).
 
-## Owner-requested internal testing
+## Internal-testing metadata
 
-`KLIPY_INTERNAL_TESTING=YES` enables compact sharing solely for the requested internal TestFlight evaluation without asserting production approval. The release script sets Apple’s `testFlightInternalTestingOnly` export option, preventing App Store or external testing distribution. Defaults remain disabled. Public distribution still requires KLIPY approval and its caching requirements.
+`KLIPY_INTERNAL_TESTING=YES` is retained as build metadata only. It no longer enables compact KLIPY sharing, selected-GIF download, normalization, or cache use, and `scripts/release-testflight.sh` blocks archive/upload because there is no enforced internal-only upload option in the `asc` pipeline. For unapproved local evaluation use the owned starter fixtures and simulator/development builds; KLIPY sharing shows `GIF sharing is not available yet`. Public distribution still requires written KLIPY approval and its caching requirements.
 
 Cache version 16 regenerates attachments at the 50% larger dimensions. Build 50’s preloading and “Preparing…” tile treatment did not resolve the physical-device staging issue and have been removed. The app calls Apple’s direct-send API, but automatic sending remains unverified and reported not working on the owner’s phone.
 

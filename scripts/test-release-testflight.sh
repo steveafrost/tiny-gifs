@@ -21,9 +21,12 @@ grep -Fq 'PlugIns/messages.appex/Info.plist' "$release_script"
 grep -Fq 'PlugIns/TinyGIFsKeyboard.appex/Info.plist' "$release_script"
 grep -Fq 'Print :ITSAppUsesNonExemptEncryption' "$release_script"
 
-grep -Fq 'Add :testFlightInternalTestingOnly bool true' "$release_script"
 grep -Fq 'asc builds upload' "$release_script"
 grep -Fq 'Set :destination export' "$release_script"
+if grep -Fq 'testFlightInternalTestingOnly' "$release_script"; then
+  echo "release script must not claim an unsupported internal-only export restriction" >&2
+  exit 1
+fi
 
 # A TestFlight release must never silently proceed without a KLIPY key.
 if KLIPY_API_KEY='' TINY_GIFS_KLIPY_KEYCHAIN_SERVICE='missing-test-key' "$release_script" 23 --validate; then
@@ -31,32 +34,40 @@ if KLIPY_API_KEY='' TINY_GIFS_KLIPY_KEYCHAIN_SERVICE='missing-test-key' "$releas
   exit 1
 fi
 
-# Review-pending alone must never package a public build, and all-NO must not either.
+# Review-pending, internal-testing and all-NO must never package a public build.
+for release_mode in --archive --upload; do
+  for flags in \
+    'KLIPY_REVIEW_PENDING=YES KLIPY_MEDIA_PROCESSING_APPROVED=NO KLIPY_INTERNAL_TESTING=NO' \
+    'KLIPY_REVIEW_PENDING=NO KLIPY_MEDIA_PROCESSING_APPROVED=NO KLIPY_INTERNAL_TESTING=YES' \
+    'KLIPY_REVIEW_PENDING=YES KLIPY_MEDIA_PROCESSING_APPROVED=NO KLIPY_INTERNAL_TESTING=YES' \
+    'KLIPY_REVIEW_PENDING=NO KLIPY_MEDIA_PROCESSING_APPROVED=NO KLIPY_INTERNAL_TESTING=NO'; do
+    output="$(env KLIPY_API_KEY='' TINY_GIFS_KLIPY_KEYCHAIN_SERVICE='missing-test-key' \
+      KLIPY_REVIEW_PENDING="$(echo "$flags" | sed -n 's/.*KLIPY_REVIEW_PENDING=\([A-Z]*\).*/\1/p')" \
+      KLIPY_MEDIA_PROCESSING_APPROVED="$(echo "$flags" | sed -n 's/.*KLIPY_MEDIA_PROCESSING_APPROVED=\([A-Z]*\).*/\1/p')" \
+      KLIPY_INTERNAL_TESTING="$(echo "$flags" | sed -n 's/.*KLIPY_INTERNAL_TESTING=\([A-Z]*\).*/\1/p')" \
+      "$release_script" 23 "$release_mode" 2>&1 || true)"
+    if [[ "$output" != *"do not grant approval or authorize packaging"* ]]; then
+      echo "release packaging was not blocked for missing media-processing approval: $release_mode $flags" >&2
+      exit 1
+    fi
+  done
+done
+
+# Written approval must pass the flag gate and reach the key requirement.
 for flags in \
-  'KLIPY_REVIEW_PENDING=YES KLIPY_MEDIA_PROCESSING_APPROVED=NO KLIPY_INTERNAL_TESTING=NO' \
-  'KLIPY_REVIEW_PENDING=NO KLIPY_MEDIA_PROCESSING_APPROVED=NO KLIPY_INTERNAL_TESTING=NO'; do
+  'KLIPY_MEDIA_PROCESSING_APPROVED=YES KLIPY_INTERNAL_TESTING=NO KLIPY_REVIEW_PENDING=NO' \
+  'KLIPY_MEDIA_PROCESSING_APPROVED=YES KLIPY_INTERNAL_TESTING=YES KLIPY_REVIEW_PENDING=YES'; do
   output="$(env KLIPY_API_KEY='' TINY_GIFS_KLIPY_KEYCHAIN_SERVICE='missing-test-key' \
     KLIPY_REVIEW_PENDING="$(echo "$flags" | sed -n 's/.*KLIPY_REVIEW_PENDING=\([A-Z]*\).*/\1/p')" \
     KLIPY_MEDIA_PROCESSING_APPROVED="$(echo "$flags" | sed -n 's/.*KLIPY_MEDIA_PROCESSING_APPROVED=\([A-Z]*\).*/\1/p')" \
     KLIPY_INTERNAL_TESTING="$(echo "$flags" | sed -n 's/.*KLIPY_INTERNAL_TESTING=\([A-Z]*\).*/\1/p')" \
     "$release_script" 23 --archive 2>&1 || true)"
-  if [[ "$output" != *"KLIPY_REVIEW_PENDING=YES does not grant approval."* ]]; then
-    echo "release packaging was not blocked for missing media-processing approval: $flags" >&2
-    exit 1
-  fi
-done
-
-# Written approval or internal-only testing must pass the flag gate.
-for flag in KLIPY_MEDIA_PROCESSING_APPROVED=YES KLIPY_INTERNAL_TESTING=YES; do
-  output="$(env KLIPY_API_KEY='' TINY_GIFS_KLIPY_KEYCHAIN_SERVICE='missing-test-key' \
-    KLIPY_MEDIA_PROCESSING_APPROVED=NO KLIPY_INTERNAL_TESTING=NO KLIPY_REVIEW_PENDING=NO \
-    "$flag" "$release_script" 23 --archive 2>&1 || true)"
-  if [[ "$output" == *"Blocked: compact KLIPY sharing"* ]]; then
-    echo "release packaging rejected a valid permission path: $flag" >&2
+  if [[ "$output" == *"Blocked: public archive/upload"* ]]; then
+    echo "release packaging rejected written approval: $flags" >&2
     exit 1
   fi
   if [[ "$output" != *"A KLIPY key is required."* ]]; then
-    echo "release packaging did not reach the key requirement after $flag: $output" >&2
+    echo "release packaging did not reach the key requirement after written approval: $output" >&2
     exit 1
   fi
 done

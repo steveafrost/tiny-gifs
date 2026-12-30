@@ -21,9 +21,10 @@ Modes:
   --archive   Create and inspect a signed archive with the supplied build number.
   --upload    Archive, inspect, and upload to App Store Connect.
 
-Public archive/upload requires KLIPY_MEDIA_PROCESSING_APPROVED=YES for written
-approval, or KLIPY_INTERNAL_TESTING=YES for internal-only TestFlight. Review-pending
-alone never enables media processing and is blocked for packaging.
+Public archive/upload requires KLIPY_MEDIA_PROCESSING_APPROVED=YES from written
+approval. KLIPY_REVIEW_PENDING and KLIPY_INTERNAL_TESTING are metadata only, never
+grant processing permission, and are blocked for packaging. Use owned local starter
+fixtures for unapproved testing.
 USAGE
 }
 
@@ -46,8 +47,8 @@ esac
 media_approved="${KLIPY_MEDIA_PROCESSING_APPROVED:-NO}"
 internal_testing="${KLIPY_INTERNAL_TESTING:-NO}"
 review_pending="${KLIPY_REVIEW_PENDING:-NO}"
-if [[ "$mode" != "--validate" && "$media_approved" != "YES" && "$internal_testing" != "YES" ]]; then
-  echo "Blocked: compact KLIPY sharing requires written KLIPY approval for local media processing and caching. Set KLIPY_MEDIA_PROCESSING_APPROVED=YES only after written approval, or use KLIPY_INTERNAL_TESTING=YES for internal-only TestFlight. KLIPY_REVIEW_PENDING=YES does not grant approval." >&2
+if [[ "$mode" != "--validate" && "$media_approved" != "YES" ]]; then
+  echo "Blocked: public archive/upload requires written KLIPY approval for local media processing and caching. Set KLIPY_MEDIA_PROCESSING_APPROVED=YES only after written approval. KLIPY_REVIEW_PENDING=YES and KLIPY_INTERNAL_TESTING=YES do not grant approval or authorize packaging; use owned local starter fixtures for unapproved testing." >&2
   exit 65
 fi
 
@@ -107,8 +108,7 @@ if [[ "$mode" == "--upload" ]]; then
 fi
 
 if [[ "$internal_testing" == "YES" ]]; then
-  /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' "$export_options"
-  echo "This upload is restricted to internal TestFlight testing."
+  echo "KLIPY_INTERNAL_TESTING is metadata only; it does not enable KLIPY media processing or restrict distribution."
 fi
 
 if [[ "$review_pending" == "YES" ]]; then

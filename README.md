@@ -60,7 +60,7 @@ The keyboard only performs KLIPY search or media download with Full Access. With
 
 ### TestFlight release
 
-The KLIPY key can be supplied through `KLIPY_API_KEY` or stored in the macOS Keychain as `tiny-gifs-klipy-api-key`; it is never committed. Testing keys are limited to 100 API calls per hour; request production access in the KLIPY Partner Panel. The preflight validates access, not the key's pricing tier. Run it before archiving. Compact sharing is gated until KLIPY grants written approval for local media resizing/caching. The script supports `KLIPY_INTERNAL_TESTING=YES` for internal-only TestFlight; `KLIPY_REVIEW_PENDING=YES` is timing metadata only and does not enable media processing. Archive/upload is blocked unless written approval or internal-only testing is set; neither mode grants approval. See [integration requirements](docs/klipy-integration.md).
+The KLIPY key can be supplied through `KLIPY_API_KEY` or stored in the macOS Keychain as `tiny-gifs-klipy-api-key`; it is never committed. Testing keys are limited to 100 API calls per hour; request production access in the KLIPY Partner Panel. The preflight validates access, not the key's pricing tier. Run it before archiving. Compact sharing is gated until KLIPY grants written approval for local media resizing/caching. `KLIPY_REVIEW_PENDING=YES` and `KLIPY_INTERNAL_TESTING=YES` are metadata only and do not enable media processing. Archive/upload is blocked unless `KLIPY_MEDIA_PROCESSING_APPROVED=YES`; use owned local starter fixtures for unapproved testing. See [integration requirements](docs/klipy-integration.md).
 
 ```bash
 scripts/test-release-testflight.sh

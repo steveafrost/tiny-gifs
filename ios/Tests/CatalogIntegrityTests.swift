@@ -17,10 +17,10 @@ final class CatalogIntegrityTests: XCTestCase {
 
     func testKlipyInternalTestingDoesNotRepresentProductionApproval() {
         XCTAssertFalse(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: false))
-        XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: true))
+        XCTAssertFalse(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: true))
         XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: true, internalTesting: false))
         XCTAssertFalse(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: false, reviewPending: true))
-        XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: true, reviewPending: true))
+        XCTAssertFalse(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: true, reviewPending: true))
         XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: true, internalTesting: false, reviewPending: true))
         XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: true, internalTesting: true, reviewPending: false))
     }
@@ -45,6 +45,17 @@ final class CatalogIntegrityTests: XCTestCase {
             XCTFail("Review-pending alone must not start an unapproved download")
         } catch KlipyServiceError.sharingUnavailable {
             // Expected: review-pending metadata never unlocks media processing.
+        }
+        let internalOnly = KlipyService.mediaProcessingEnabled(
+            approved: false,
+            internalTesting: true,
+            reviewPending: false
+        )
+        do {
+            _ = try await KlipyService.localGIFURL(for: gif, processingEnabled: internalOnly)
+            XCTFail("Internal-testing alone must not start an unapproved download")
+        } catch KlipyServiceError.sharingUnavailable {
+            // Expected: internal-testing metadata never unlocks media processing.
         }
     }
 

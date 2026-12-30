@@ -81,13 +81,13 @@ enum KlipyService {
         Bundle.main.object(forInfoDictionaryKey: "KLIPY_MEDIA_PROCESSING_APPROVED") as? String == "YES"
     }
 
-    /// KLIPY_REVIEW_PENDING is release timing metadata only. It must never
-    /// unlock local download, normalization, or cache use without written
-    /// provider approval; internal-only TestFlight evaluation is the only
-    /// unapproved allowance and stays restricted by the export option.
-    static func mediaProcessingEnabled(approved: Bool, internalTesting: Bool, reviewPending: Bool = false) -> Bool {
+    /// Only written KLIPY approval unlocks local download, normalization, or
+    /// cache use. Internal-testing and review-pending metadata never grant
+    /// processing permission and never authorize release packaging.
+    static func mediaProcessingEnabled(approved: Bool, internalTesting: Bool = false, reviewPending: Bool = false) -> Bool {
+        _ = internalTesting
         _ = reviewPending
-        return approved || internalTesting
+        return approved
     }
     static var isMediaProcessingEnabled: Bool {
         mediaProcessingEnabled(
