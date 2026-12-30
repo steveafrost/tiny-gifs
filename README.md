@@ -15,10 +15,16 @@ The production build writes browser assets to `dist/client`, prepares the Sites 
 
 ## Install destination
 
-The CTA intentionally does not contain a hard-coded App Store or TestFlight link. Configure a real destination at build time with:
+The CTA reads `VITE_INSTALL_URL` at build time; it does not contain a hard-coded App Store or TestFlight link. Configure a real destination locally with:
 
 ```bash
 VITE_INSTALL_URL="https://example.com/your-real-invite" npm run dev
+```
+
+Production builds require `VITE_INSTALL_URL` to be a valid https URL and reject TestFlight beta links. Point it at the public App Store listing, for example:
+
+```bash
+VITE_INSTALL_URL="https://apps.apple.com/us/app/tiny-gifs/id6789700899" npm run build:production
 ```
 
 When this value is absent or invalid, the CTA opens an accessible sheet that explains the genuine iPhone-app install flow: use the bundled Messages GIF picker first, then optionally add the keyboard for the cross-app copy-and-paste path.
