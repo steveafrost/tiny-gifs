@@ -24,6 +24,37 @@ struct KeyboardSearchGeneration {
     }
 }
 
+/// Monotonic tokens prevent an older GIF copy from replacing the pasteboard
+/// after the user has tapped a newer GIF.
+struct KeyboardCopyGeneration {
+    private(set) var current: UInt = 0
+
+    mutating func begin() -> UInt {
+        current &+= 1
+        return current
+    }
+
+    func isCurrent(_ copy: UInt) -> Bool {
+        copy == current
+    }
+}
+
+/// Every submitted query, including an empty one, invalidates older searches.
+struct KeyboardSearchSession {
+    private var generation = KeyboardSearchGeneration()
+    private var running: UInt?
+
+    mutating func submit(_ query: String) -> UInt? {
+        let token = generation.begin()
+        running = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : token
+        return running
+    }
+
+    func isCurrent(_ search: UInt) -> Bool {
+        running == search && generation.isCurrent(search)
+    }
+}
+
 enum KeyboardLayer: Equatable {
     case letters
     case numbers

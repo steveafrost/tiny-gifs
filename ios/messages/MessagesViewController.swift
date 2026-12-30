@@ -7,8 +7,12 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
     private let searchBar = UISearchBar()
     private let statusLabel = UILabel()
     private let attribution = UILabel()
+    private let retryButton = UIButton(type: .system)
     private let picker = TinyGIFPickerViewController()
     private var sendState = TinyGIFSendState()
+    private var sendContext = TinyGIFSendContext()
+    private var sendTask: Task<Void, Never>?
+    private var pendingConversationKey: String?
 
     private func setStatus(_ message: String) {
         statusLabel.text = message
@@ -41,10 +45,24 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
         attribution.isAccessibilityElement = true
         attribution.translatesAutoresizingMaskIntoConstraints = false
 
+        var retryConfiguration = UIButton.Configuration.filled()
+        retryConfiguration.title = "Retry"
+        retryConfiguration.cornerStyle = .capsule
+        retryConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 22, bottom: 10, trailing: 22)
+        retryButton.configuration = retryConfiguration
+        retryButton.accessibilityIdentifier = "tiny-gifs.retry"
+        retryButton.accessibilityLabel = "Retry loading GIFs"
+        retryButton.isHidden = true
+        retryButton.translatesAutoresizingMaskIntoConstraints = false
+        retryButton.addAction(UIAction { [weak self] _ in self?.picker.retry() }, for: .touchUpInside)
+
         addChild(picker)
         picker.view.translatesAutoresizingMaskIntoConstraints = false
         picker.onSelect = { [weak self] item in self?.send(item) }
         picker.onStatusChange = { [weak self] status in self?.setStatus(status) }
+        picker.onRetryAvailabilityChange = { [weak self] available in
+            self?.retryButton.isHidden = !available
+        }
 
         // Remove the template storyboard label before installing the real drawer.
         view.subviews.forEach { $0.removeFromSuperview() }
@@ -52,6 +70,7 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
         view.addSubview(statusLabel)
         view.addSubview(attribution)
         view.addSubview(picker.view)
+        view.addSubview(retryButton)
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         attribution.setContentCompressionResistancePriority(.required, for: .horizontal)
         NSLayoutConstraint.activate([
@@ -70,7 +89,10 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
             picker.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             picker.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             picker.view.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 2),
-            picker.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            picker.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            retryButton.centerXAnchor.constraint(equalTo: picker.view.centerXAnchor),
+            retryButton.centerYAnchor.constraint(equalTo: picker.view.centerYAnchor),
+            retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
         ])
         picker.didMove(toParent: self)
         picker.loadTrending()
@@ -78,7 +100,9 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
 
     override func willBecomeActive(with conversation: MSConversation) {
         super.willBecomeActive(with: conversation)
+        cancelPendingSendIfConversationChanged(to: conversation)
         requestPresentationStyle(TinyGIFDrawerLayout.presentationStyle)
+        picker.retryIfNeeded()
     }
 
     func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
@@ -97,36 +121,69 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
             setStatus("Open a Messages conversation to send a GIF")
             return
         }
+        let token = sendContext.begin()
+        pendingConversationKey = conversation.tinyGIFConversationKey
         setStatus("Preparing GIF…")
         let gif = item.gif
         let itemID = item.id
         let description = item.title.isEmpty ? "Tiny animated GIF" : item.title
-        Task { [weak self, conversation] in
+        sendTask = Task { [weak self, conversation] in
             do {
                 let sourceURL = try await KlipyService.localGIFURL(for: gif)
                 defer { try? FileManager.default.removeItem(at: sourceURL) }
+                try Task.checkCancellation()
                 let attachmentURL = try await Task.detached(priority: .userInitiated) {
                     try TinyGIFAttachmentRenderer.render(sourceURL: sourceURL, identifier: "klipy-" + itemID)
                 }.value
+                guard let self else { return }
                 try await TinyGIFMessageSender.send(
                     stickerURL: attachmentURL,
                     localizedDescription: description,
-                    conversation: conversation
+                    conversation: conversation,
+                    currentConversation: { [weak self] in self?.activeConversation },
+                    isCancelled: { [weak self] in
+                        guard let self else { return true }
+                        return !self.sendContext.isCurrent(token)
+                    }
                 )
-                self?.sendState.finish()
-                self?.setStatus("Sent tiny GIF")
+                self.finishSend(token: token)
+                self.setStatus(TinyGIFDrawerLayout.addedStatusMessage)
                 if TinyGIFDrawerLayout.shouldDismissToKeyboardAfterSend(succeeded: true) {
-                    self?.dismiss()
+                    self.dismiss()
                 }
             } catch {
-                self?.sendState.finish()
-                self?.setStatus("Couldn’t send that GIF")
+                guard let self, self.sendContext.isCurrent(token) else { return }
+                self.finishSend(token: token)
+                if error is CancellationError || (error as? TinyGIFSendError) == .conversationChanged {
+                    self.setStatus("GIF not sent")
+                } else {
+                    self.setStatus("Couldn’t send that GIF")
+                }
             }
         }
     }
+
+    private func finishSend(token: UInt) {
+        guard sendContext.isCurrent(token) else { return }
+        sendTask = nil
+        pendingConversationKey = nil
+        sendState.finish()
+    }
+
+    private func cancelPendingSendIfConversationChanged(to conversation: MSConversation) {
+        guard sendState.isSending,
+              let pendingKey = pendingConversationKey,
+              pendingKey != conversation.tinyGIFConversationKey else { return }
+        sendContext.invalidate()
+        sendTask?.cancel()
+        sendTask = nil
+        pendingConversationKey = nil
+        sendState.finish()
+        setStatus("GIF not sent")
+    }
 }
 
-private struct GIFPickerItem: Identifiable, Hashable {
+struct GIFPickerItem: Identifiable, Hashable {
     let id: String
     let title: String
     let url: URL
@@ -134,15 +191,24 @@ private struct GIFPickerItem: Identifiable, Hashable {
 }
 
 @MainActor
-private final class TinyGIFPickerViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+final class TinyGIFPickerViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     var onSelect: ((GIFPickerItem) -> Void)?
     var onStatusChange: ((String) -> Void)?
+    var onRetryAvailabilityChange: ((Bool) -> Void)?
+    var loadPage: (String?, Int, Int) async throws -> KlipyPage = { query, limit, page in
+        if let query {
+            return try await KlipyService.search(query, limit: limit, page: page)
+        }
+        return try await KlipyService.trending(limit: limit, page: page)
+    }
+    var isConfigured: () -> Bool = { KlipyService.isConfigured }
 
     private let collectionView: UICollectionView
-    private var items: [GIFPickerItem] = []
+    private(set) var items: [GIFPickerItem] = []
+    private(set) var isRetryAvailable = false
     private let pageSize = 24
     private var activeQuery: String?
-    private var nextPage = 1
+    private var paging = TinyGIFPaging()
     private var isLoadingPage = false
     private var canLoadMore = true
     private var requestGeneration = TinyGIFRequestGeneration()
@@ -178,7 +244,7 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
     }
 
     func loadTrending() {
-        guard KlipyService.isConfigured else {
+        guard isConfigured() else {
             beginUnavailable(message: "GIF browsing is not available yet")
             return
         }
@@ -188,11 +254,30 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
     func search(_ query: String) {
         let cleaned = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { loadTrending(); return }
-        guard KlipyService.isConfigured else {
+        guard isConfigured() else {
             beginUnavailable(message: "GIF browsing is not available yet")
             return
         }
         beginLoading(query: query, status: "Searching KLIPY…")
+    }
+
+    func retry() {
+        guard isConfigured() else {
+            beginUnavailable(message: "GIF browsing is not available yet")
+            return
+        }
+        if let activeQuery {
+            beginLoading(query: activeQuery, status: "Searching KLIPY…")
+        } else {
+            beginLoading(query: nil, status: "Loading trending GIFs…")
+        }
+    }
+
+    /// Called when the drawer becomes active again; retries only after an error,
+    /// never over an empty search result or an in-flight request.
+    func retryIfNeeded() {
+        guard isRetryAvailable, !isLoadingPage, items.isEmpty else { return }
+        retry()
     }
 
     private func beginLoading(query: String?, status: String) {
@@ -200,50 +285,53 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
         pageTask = nil
         _ = requestGeneration.begin()
         activeQuery = query
-        nextPage = 0
+        paging.reset()
         canLoadMore = true
         isLoadingPage = false
         showLoading(message: status)
         loadNextPage()
     }
 
-    private func beginUnavailable(message: String) {
+    private func beginUnavailable(message: String, retryAvailable: Bool = false) {
         pageTask?.cancel()
         pageTask = nil
         _ = requestGeneration.begin()
         isLoadingPage = false
-        nextPage = 0
+        paging.reset()
         canLoadMore = false
-        showUnavailable(message: message)
+        showUnavailable(message: message, retryAvailable: retryAvailable)
     }
 
     private func showLoading(message: String) {
         onStatusChange?(message)
         items = []
+        setRetryAvailable(false)
         collectionView.reloadData()
     }
 
-    private func showUnavailable(message: String) {
+    private func showUnavailable(message: String, retryAvailable: Bool = false) {
         onStatusChange?(message)
         items = []
+        setRetryAvailable(retryAvailable)
         collectionView.reloadData()
+    }
+
+    private func setRetryAvailable(_ available: Bool) {
+        guard isRetryAvailable != available else { return }
+        isRetryAvailable = available
+        onRetryAvailabilityChange?(available)
     }
 
     private func loadNextPage() {
-        guard !isLoadingPage, canLoadMore, KlipyService.isConfigured else { return }
+        guard !isLoadingPage, canLoadMore, isConfigured() else { return }
         isLoadingPage = true
         let request = requestGeneration.current
         let query = activeQuery
-        let pageNumber = nextPage
+        let pageNumber = paging.nextPage
         pageTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let page: KlipyPage
-                if let query {
-                    page = try await KlipyService.search(query, limit: self.pageSize, page: pageNumber)
-                } else {
-                    page = try await KlipyService.trending(limit: self.pageSize, page: pageNumber)
-                }
+                let page = try await self.loadPage(query, self.pageSize, pageNumber)
                 guard !Task.isCancelled,
                       self.requestGeneration.isCurrent(request) else { return }
                 let loaded = page.items.map {
@@ -251,13 +339,14 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
                 }
                 self.pageTask = nil
                 self.isLoadingPage = false
-                self.nextPage += 1
+                self.paging.advance()
                 self.canLoadMore = page.hasNext
                 guard !loaded.isEmpty else {
                     if self.items.isEmpty { self.showUnavailable(message: "No GIFs found — try another search") }
                     return
                 }
                 self.items.append(contentsOf: loaded)
+                self.setRetryAvailable(false)
                 self.onStatusChange?("Tap a tiny GIF to send it")
                 self.collectionView.reloadData()
             } catch {
@@ -265,7 +354,9 @@ private final class TinyGIFPickerViewController: UIViewController, UICollectionV
                       self.requestGeneration.isCurrent(request) else { return }
                 self.pageTask = nil
                 self.isLoadingPage = false
-                if self.items.isEmpty { self.showUnavailable(message: "KLIPY is unavailable — try again") }
+                if self.items.isEmpty {
+                    self.showUnavailable(message: "KLIPY is unavailable — try again", retryAvailable: true)
+                }
             }
         }
     }
@@ -337,7 +428,7 @@ private final class GIFPickerCell: UICollectionViewCell {
             self?.imageView.image = image
         }
         accessibilityIdentifier = "tiny-gifs.gif.\(item.id)"
-        accessibilityLabel = "Send \(item.title) GIF"
+        accessibilityLabel = TinyGIFPickerAccessibility.sendLabel(forTitle: item.title)
     }
 }
 

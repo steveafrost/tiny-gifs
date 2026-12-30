@@ -1,19 +1,44 @@
 import UIKit
 
 final class KeyboardViewController: UIInputViewController {
+    static let compactHeightThreshold: CGFloat = 260
     private let statusLabel = UILabel()
     private let searchField = UITextField()
     private let searchRow = UIStackView()
     private let assetStrip = UIStackView()
     private let characterRows = UIStackView()
+    private var rootStack: UIStackView!
+    private var commandRow: UIStackView!
+    private var rootTopConstraint: NSLayoutConstraint!
+    private var rootBottomConstraint: NSLayoutConstraint!
+    private var searchFieldHeightConstraint: NSLayoutConstraint!
+    private var assetStripHeightConstraint: NSLayoutConstraint!
+    private var attributionWidthConstraint: NSLayoutConstraint!
     private var characterButtons: [(key: String, button: UIButton)] = []
     private var layer: KeyboardLayer = .letters
     private var isShifted = false
     private var shiftButton: UIButton?
     private var layerButton: UIButton?
-    private var searchGeneration = KeyboardSearchGeneration()
+    private var searchSession = KeyboardSearchSession()
     private var searchTask: Task<Void, Never>?
+    private var copyGeneration = KeyboardCopyGeneration()
     private var compactHeight = false
+
+    /// Test seams for Full Access, KLIPY configuration, search and media downloads.
+    var fullAccessProvider: (() -> Bool)?
+    var isConfiguredProvider: () -> Bool = { KlipyService.isConfigured }
+    var mediaProcessingEnabledProvider: () -> Bool = { KlipyService.isMediaProcessingEnabled }
+    var searchPageLoader: (String) async throws -> KlipyPage = { try await KlipyService.search($0, limit: 8) }
+    var klipySourceURLProvider: (KlipyGIF) async throws -> URL = { try await KlipyService.localGIFURL(for: $0) }
+    var resourceBundle: Bundle = .main
+
+    private var isFullAccessEnabled: Bool { fullAccessProvider?() ?? hasFullAccess }
+    private var keyHeight: CGFloat { compactHeight ? 26 : 32 }
+    private var rowSpacing: CGFloat { compactHeight ? 2 : 4 }
+    private var commandRowSpacing: CGFloat { compactHeight ? 3 : 4 }
+    private var assetStripHeight: CGFloat { compactHeight ? 30 : 40 }
+    private var rootVerticalInset: CGFloat { compactHeight ? 2 : 4 }
+    private var rootSpacing: CGFloat { compactHeight ? 2 : 3 }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -28,12 +53,43 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let shouldCompact = view.bounds.height < 260
+        let shouldCompact = view.bounds.height < Self.compactHeightThreshold
         guard shouldCompact != compactHeight else { return }
         compactHeight = shouldCompact
-        searchRow.isHidden = shouldCompact
-        assetStrip.isHidden = shouldCompact
+        applyCompactLayout()
+    }
+
+    private func applyCompactLayout() {
+        rootStack.spacing = rootSpacing
+        rootTopConstraint.constant = rootVerticalInset
+        rootBottomConstraint.constant = -rootVerticalInset
+        searchFieldHeightConstraint.constant = keyHeight
+        assetStripHeightConstraint.constant = assetStripHeight
+        assetStrip.spacing = compactHeight ? 3 : 5
+        updateKeyHeights(keyHeight)
+        characterRows.spacing = rowSpacing
+        for case let row as UIStackView in characterRows.arrangedSubviews {
+            row.spacing = rowSpacing
+        }
+        commandRow.spacing = commandRowSpacing
         refreshFullAccessState()
+    }
+
+    private func updateKeyHeights(_ height: CGFloat) {
+        for button in allButtons(in: view) {
+            for constraint in button.constraints where constraint.identifier == "tinyGIFs.keyHeight" {
+                constraint.constant = height
+            }
+        }
+    }
+
+    private func allButtons(in view: UIView) -> [UIButton] {
+        var buttons: [UIButton] = []
+        if let button = view as? UIButton { buttons.append(button) }
+        for subview in view.subviews {
+            buttons.append(contentsOf: allButtons(in: subview))
+        }
+        return buttons
     }
 
     private func setStatus(_ message: String) {
@@ -45,19 +101,24 @@ final class KeyboardViewController: UIInputViewController {
         view.backgroundColor = UIColor(red: 247 / 255, green: 244 / 255, blue: 238 / 255, alpha: 1)
         let root = UIStackView()
         root.axis = .vertical
-        root.spacing = 5
+        root.spacing = rootSpacing
+        root.accessibilityIdentifier = "tiny-gifs.keyboard.root"
         root.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(root)
+        rootStack = root
+        rootTopConstraint = root.topAnchor.constraint(equalTo: view.topAnchor, constant: rootVerticalInset)
+        rootBottomConstraint = root.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -rootVerticalInset)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
             root.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
-            root.topAnchor.constraint(equalTo: view.topAnchor, constant: 6),
-            root.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6)
+            rootTopConstraint,
+            rootBottomConstraint
         ])
 
         let header = UIStackView()
         header.axis = .horizontal
         header.spacing = 6
+        header.heightAnchor.constraint(equalToConstant: 17).isActive = true
         let brand = UILabel()
         brand.text = "#tiny-gifs"
         brand.font = .systemFont(ofSize: 14, weight: .black)
@@ -68,6 +129,7 @@ final class KeyboardViewController: UIInputViewController {
         statusLabel.numberOfLines = 1
         statusLabel.adjustsFontSizeToFitWidth = true
         statusLabel.minimumScaleFactor = 0.75
+        statusLabel.accessibilityIdentifier = "tiny-gifs.keyboard.status"
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         header.addArrangedSubview(statusLabel)
         let attribution = UILabel()
@@ -76,9 +138,13 @@ final class KeyboardViewController: UIInputViewController {
         attribution.textAlignment = .right
         attribution.accessibilityLabel = "Powered by KLIPY"
         attribution.isAccessibilityElement = true
+        attribution.adjustsFontSizeToFitWidth = true
+        attribution.minimumScaleFactor = 0.7
         attribution.setContentHuggingPriority(.required, for: .horizontal)
+        attribution.setContentCompressionResistancePriority(.required, for: .horizontal)
         header.addArrangedSubview(attribution)
-        attribution.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        attributionWidthConstraint = attribution.widthAnchor.constraint(equalToConstant: 84)
+        attributionWidthConstraint.isActive = true
         root.addArrangedSubview(header)
 
         searchRow.axis = .horizontal
@@ -89,12 +155,15 @@ final class KeyboardViewController: UIInputViewController {
         searchField.autocapitalizationType = .none
         searchField.returnKeyType = .search
         searchField.accessibilityLabel = "Search KLIPY"
+        searchField.accessibilityIdentifier = "tiny-gifs.keyboard.search"
         searchField.accessibilityHint = "Requires Full Access to search KLIPY."
         searchField.addTarget(self, action: #selector(searchReturn(_:)), for: .editingDidEndOnExit)
-        searchField.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        let searchButton = key("Search", height: 32) { [weak self, weak searchField] in
+        searchFieldHeightConstraint = searchField.heightAnchor.constraint(equalToConstant: keyHeight)
+        searchFieldHeightConstraint.isActive = true
+        let searchButton = key("Search", height: keyHeight) { [weak self, weak searchField] in
             self?.searchKlipy(searchField?.text ?? "")
         }
+        searchButton.accessibilityIdentifier = "tiny-gifs.keyboard.searchButton"
         searchButton.accessibilityHint = "Requires Full Access to search KLIPY."
         searchRow.addArrangedSubview(searchField)
         searchRow.addArrangedSubview(searchButton)
@@ -103,27 +172,28 @@ final class KeyboardViewController: UIInputViewController {
         assetStrip.axis = .horizontal
         assetStrip.distribution = .fillEqually
         assetStrip.spacing = 5
-        assetStrip.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        assetStrip.accessibilityIdentifier = "tiny-gifs.keyboard.strip"
+        assetStripHeightConstraint = assetStrip.heightAnchor.constraint(equalToConstant: assetStripHeight)
+        assetStripHeightConstraint.isActive = true
         root.addArrangedSubview(assetStrip)
         showStarterReactions()
 
         characterRows.axis = .vertical
-        characterRows.spacing = 5
+        characterRows.spacing = rowSpacing
         characterRows.distribution = .fillEqually
+        characterRows.accessibilityIdentifier = "tiny-gifs.keyboard.keys"
         root.addArrangedSubview(characterRows)
         renderCharacterRows()
 
-        root.addArrangedSubview(makeCommandRow())
+        commandRow = makeCommandRow()
+        commandRow.accessibilityIdentifier = "tiny-gifs.keyboard.commands"
+        root.addArrangedSubview(commandRow)
         updateModifierAppearance()
     }
 
     private func refreshFullAccessState() {
-        let granted = hasFullAccess
-        if compactHeight {
-            statusLabel.text = "Typing — use Messages for KLIPY"
-        } else {
-            statusLabel.text = granted ? "Search KLIPY or tap a starter" : "Typing stays local"
-        }
+        let granted = isFullAccessEnabled
+        statusLabel.text = granted ? "Search KLIPY or tap a starter" : "Typing stays local"
         if !granted {
             showStarterReactions()
         }
@@ -136,7 +206,7 @@ final class KeyboardViewController: UIInputViewController {
             button.accessibilityLabel = reaction.localizedDescription
             button.layer.cornerRadius = 9
             button.backgroundColor = .white
-            if let url = ReactionCatalog.resourceURL(for: reaction, fileExtension: "png"),
+            if let url = ReactionCatalog.resourceURL(for: reaction, fileExtension: "png", bundle: resourceBundle),
                let image = UIImage(contentsOfFile: url.path) {
                 button.setImage(image.withRenderingMode(.alwaysOriginal), for: .normal)
                 button.imageView?.contentMode = .scaleAspectFit
@@ -152,12 +222,12 @@ final class KeyboardViewController: UIInputViewController {
         for rowKeys in KeyboardLayout.rows(for: layer) {
             let row = UIStackView()
             row.axis = .horizontal
-            row.spacing = 5
+            row.spacing = rowSpacing
             row.distribution = .fillEqually
             for character in rowKeys {
                 let button = key(
                     KeyboardLayout.character(for: character, layer: layer, shifted: isShifted),
-                    height: 34
+                    height: keyHeight
                 ) { [weak self] in
                     self?.insert(character)
                 }
@@ -249,21 +319,23 @@ final class KeyboardViewController: UIInputViewController {
     private func makeCommandRow() -> UIStackView {
         let row = UIStackView()
         row.axis = .horizontal
-        row.spacing = 5
+        row.spacing = commandRowSpacing
         row.distribution = .fillProportionally
-        let globe = key("🌐", height: 34) { [weak self] in self?.advanceToNextInputMode() }
+        let globe = key("🌐", height: keyHeight) { [weak self] in self?.advanceToNextInputMode() }
         globe.accessibilityLabel = "Next keyboard"
-        let shift = key("⇧", height: 34) { [weak self] in self?.toggleShift() }
+        globe.accessibilityIdentifier = "tiny-gifs.keyboard.globe"
+        let shift = key("⇧", height: keyHeight) { [weak self] in self?.toggleShift() }
         shift.accessibilityLabel = "Shift"
         shiftButton = shift
-        let layerKey = key(layer.switchKeyTitle, height: 34) { [weak self] in self?.toggleLayer() }
+        let layerKey = key(layer.switchKeyTitle, height: keyHeight) { [weak self] in self?.toggleLayer() }
+        layerKey.accessibilityIdentifier = "tiny-gifs.keyboard.layer"
         layerButton = layerKey
-        let delete = key("⌫", height: 34) { [weak self] in self?.deleteBackward() }
+        let delete = key("⌫", height: keyHeight) { [weak self] in self?.deleteBackward() }
         delete.accessibilityLabel = "Delete"
-        let space = key("space", height: 34) { [weak self] in self?.insertSpace() }
+        let space = key("space", height: keyHeight) { [weak self] in self?.insertSpace() }
         space.accessibilityLabel = "Space"
         space.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let `return` = key("return", height: 34) { [weak self] in self?.insertReturn() }
+        let `return` = key("return", height: keyHeight) { [weak self] in self?.insertReturn() }
         `return`.accessibilityLabel = "Return"
         [globe, shift, layerKey, delete, space, `return`].forEach(row.addArrangedSubview)
         return row
@@ -283,7 +355,9 @@ final class KeyboardViewController: UIInputViewController {
         }
         button.configuration = configuration
         button.accessibilityLabel = title
-        button.heightAnchor.constraint(equalToConstant: height).isActive = true
+        let heightConstraint = button.heightAnchor.constraint(equalToConstant: height)
+        heightConstraint.identifier = "tinyGIFs.keyHeight"
+        heightConstraint.isActive = true
         button.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return button
     }
@@ -296,13 +370,21 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func select(_ reaction: Reaction) {
-        switch KeyboardReactionAction.selecting(reaction, hasFullAccess: hasFullAccess) {
+        switch KeyboardReactionAction.selecting(reaction, hasFullAccess: isFullAccessEnabled) {
         case .copyLocalGIF(let reaction):
-            guard let url = ReactionCatalog.resourceURL(for: reaction, fileExtension: "gif") else {
+            guard let url = ReactionCatalog.resourceURL(
+                for: reaction,
+                fileExtension: "gif",
+                bundle: resourceBundle
+            ) else {
                 setStatus("Local GIF unavailable")
                 return
             }
-            copyNormalizedGIF(sourceURL: url, identifier: reaction.id)
+            copyNormalizedGIF(
+                sourceURL: url,
+                identifier: reaction.id,
+                copy: copyGeneration.begin()
+            )
         case .explainFullAccess:
             setStatus("Turn on Full Access to copy. Typing stays local.")
         }
@@ -311,30 +393,35 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func searchReturn(_ sender: UITextField) { searchKlipy(sender.text ?? "") }
 
     private func searchKlipy(_ query: String) {
-        guard hasFullAccess else {
+        searchTask?.cancel()
+        searchTask = nil
+        let search = searchSession.submit(query)
+        guard isFullAccessEnabled else {
             setStatus("Full Access enables KLIPY search. Typing stays local.")
             return
         }
-        guard KlipyService.isConfigured else {
+        guard isConfiguredProvider() else {
             setStatus("GIF search is not available yet.")
             return
         }
-        let cleanQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanQuery.isEmpty else { return }
-        searchTask?.cancel()
-        let search = searchGeneration.begin()
+        guard let search else {
+            showStarterReactions()
+            setStatus("Type a search and tap Search")
+            return
+        }
         setStatus("Searching KLIPY…")
+        let loader = searchPageLoader
         searchTask = Task { [weak self] in
             do {
-                let page = try await KlipyService.search(query, limit: 8)
+                let page = try await loader(query)
                 await MainActor.run {
-                    guard let self, !Task.isCancelled, self.searchGeneration.isCurrent(search) else { return }
+                    guard let self, !Task.isCancelled, self.searchSession.isCurrent(search) else { return }
                     self.searchTask = nil
                     self.showKlipy(page.items)
                 }
             } catch {
                 await MainActor.run {
-                    guard let self, !Task.isCancelled, self.searchGeneration.isCurrent(search) else { return }
+                    guard let self, !Task.isCancelled, self.searchSession.isCurrent(search) else { return }
                     self.searchTask = nil
                     self.showStarterReactions()
                     self.setStatus("KLIPY is unavailable. Try again.")
@@ -371,22 +458,33 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func copyKlipy(_ gif: KlipyGIF) {
-        guard hasFullAccess else { return }
-        guard KlipyService.isMediaProcessingEnabled else {
+        guard isFullAccessEnabled else {
+            setStatus("Turn on Full Access to copy. Typing stays local.")
+            return
+        }
+        guard mediaProcessingEnabledProvider() else {
             setStatus("GIF sharing is not available yet")
             return
         }
+        let copy = copyGeneration.begin()
+        let sourceProvider = klipySourceURLProvider
         setStatus("Preparing GIF…")
         Task { [weak self] in
             do {
-                let sourceURL = try await KlipyService.localGIFURL(for: gif)
-                self?.copyNormalizedGIF(
-                    sourceURL: sourceURL,
-                    identifier: "klipy-" + gif.id,
-                    alreadyPreparing: true
-                )
+                let sourceURL = try await sourceProvider(gif)
+                await MainActor.run {
+                    self?.copyNormalizedGIF(
+                        sourceURL: sourceURL,
+                        identifier: "klipy-" + gif.id,
+                        alreadyPreparing: true,
+                        copy: copy
+                    )
+                }
             } catch {
-                await MainActor.run { self?.setStatus("Couldn’t copy that GIF") }
+                await MainActor.run {
+                    guard let self, self.copyGeneration.isCurrent(copy) else { return }
+                    self.setStatus("Couldn’t copy that GIF")
+                }
             }
         }
     }
@@ -394,7 +492,8 @@ final class KeyboardViewController: UIInputViewController {
     private func copyNormalizedGIF(
         sourceURL: URL,
         identifier: String,
-        alreadyPreparing: Bool = false
+        alreadyPreparing: Bool = false,
+        copy: UInt
     ) {
         if !alreadyPreparing { setStatus("Preparing GIF…") }
         Task { [weak self] in
@@ -405,11 +504,15 @@ final class KeyboardViewController: UIInputViewController {
                 }.value
                 let data = try Data(contentsOf: normalizedURL)
                 await MainActor.run {
+                    guard let self, self.copyGeneration.isCurrent(copy) else { return }
                     UIPasteboard.general.setData(data, forPasteboardType: "com.compuserve.gif")
-                    self?.setStatus("Copied — paste in the conversation ✓")
+                    self.setStatus("Copied — paste in the conversation ✓")
                 }
             } catch {
-                await MainActor.run { self?.setStatus("Couldn’t copy that GIF") }
+                await MainActor.run {
+                    guard let self, self.copyGeneration.isCurrent(copy) else { return }
+                    self.setStatus("Couldn’t copy that GIF")
+                }
             }
         }
     }
