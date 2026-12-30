@@ -19,7 +19,10 @@ final class CatalogIntegrityTests: XCTestCase {
         XCTAssertFalse(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: false))
         XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: true))
         XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: true, internalTesting: false))
-        XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: false, reviewPending: true))
+        XCTAssertFalse(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: false, reviewPending: true))
+        XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: false, internalTesting: true, reviewPending: true))
+        XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: true, internalTesting: false, reviewPending: true))
+        XCTAssertTrue(KlipyService.mediaProcessingEnabled(approved: true, internalTesting: true, reviewPending: false))
     }
 
     func testKlipyDoesNotProcessMediaBeforeApproval() async throws {
@@ -31,6 +34,17 @@ final class CatalogIntegrityTests: XCTestCase {
             XCTFail("Unapproved media processing must not start a download")
         } catch KlipyServiceError.sharingUnavailable {
             // Expected: the approval gate rejects before making a network request.
+        }
+        let reviewOnly = KlipyService.mediaProcessingEnabled(
+            approved: false,
+            internalTesting: false,
+            reviewPending: true
+        )
+        do {
+            _ = try await KlipyService.localGIFURL(for: gif, processingEnabled: reviewOnly)
+            XCTFail("Review-pending alone must not start an unapproved download")
+        } catch KlipyServiceError.sharingUnavailable {
+            // Expected: review-pending metadata never unlocks media processing.
         }
     }
 
@@ -363,6 +377,70 @@ final class CatalogIntegrityTests: XCTestCase {
         }
         controller.view.layoutIfNeeded()
         assertStatusFits(status, context: "copied-402")
+    }
+
+    @MainActor
+    func testKeyboardMediaGateBlocksKlipyCopyButKeepsOwnedStarterCopyAt197pt() async throws {
+        UIPasteboard.general.items = []
+        let controller = makeKeyboard(height: 197, width: 402)
+        controller.fullAccessProvider = { true }
+        controller.isConfiguredProvider = { true }
+        controller.mediaProcessingEnabledProvider = { false }
+        controller.searchPageLoader = { _ in
+            try self.klipyPage(ids: ["1"], hasNext: false)
+        }
+        controller.viewWillAppear(false)
+        let status = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.status", in: controller.view) as? UILabel
+        )
+        let strip = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.strip", in: controller.view) as? UIStackView
+        )
+
+        // Owned starter fixtures remain usable without provider media approval.
+        let starter = try XCTUnwrap(strip.arrangedSubviews.first as? UIButton)
+        starter.sendActions(for: .touchUpInside)
+        await waitUntil(timeout: 6) {
+            UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif") != nil
+                && status.text == KeyboardStatus.copied
+        }
+        XCTAssertNotNil(UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif"))
+
+        // KLIPY result copy is blocked before download or cache use.
+        UIPasteboard.general.items = []
+        let searchField = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.search", in: controller.view) as? UITextField
+        )
+        let searchButton = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.searchButton", in: controller.view) as? UIButton
+        )
+        searchField.text = "cat"
+        searchButton.sendActions(for: .touchUpInside)
+        await waitUntil { status.text == KeyboardStatus.results }
+        let result = try XCTUnwrap(strip.arrangedSubviews.first as? UIButton)
+        result.sendActions(for: .touchUpInside)
+        XCTAssertEqual(status.text, KeyboardStatus.sharingUnavailable)
+        XCTAssertNil(UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif"))
+    }
+
+    @MainActor
+    func testMessagesSendRefusesKlipyWhenMediaProcessingNotApproved() throws {
+        let controller = MessagesViewController()
+        controller.mediaProcessingEnabledProvider = { false }
+        controller.loadViewIfNeeded()
+        let data = Data(#"{"id":"1","slug":"hello","file":{"hd":{"gif":{"url":"https://invalid.invalid/full.gif"}}}}"#.utf8)
+        let gif = try JSONDecoder().decode(KlipyGIF.self, from: data)
+        let item = GIFPickerItem(
+            id: "1",
+            title: "Hello",
+            url: try XCTUnwrap(URL(string: "https://invalid.invalid/preview.gif")),
+            gif: gif
+        )
+        controller.send(item)
+        let status = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.status", in: controller.view) as? UILabel
+        )
+        XCTAssertEqual(status.text, "GIF sharing is not available yet")
     }
 
     @MainActor

@@ -6,7 +6,7 @@ The migration uses KLIPY GIF API v1 for native and website search and trending. 
 
 - Create/manage a key in the [KLIPY Partner Panel](https://partner.klipy.com/). Testing keys are limited to 100 requests per hour; request production access before expanding distribution.
 - Native targets read `KLIPY_API_KEY` from their build configuration. Website builds read `KLIPY_API_KEY`. Never commit keys; client API keys are necessarily included in distributed client builds.
-- The compact Messages/keyboard sharing path requires written KLIPY approval for local resizing and retained normalized media. Until that approval is obtained, `KLIPY_MEDIA_PROCESSING_APPROVED` defaults to `NO`; browsing works, provider media processing is gated, and the release script refuses an archive/upload.
+- The compact Messages/keyboard sharing path requires written KLIPY approval for local resizing and retained normalized media. Until that approval is obtained, `KLIPY_MEDIA_PROCESSING_APPROVED` defaults to `NO`; browsing works, provider media processing and sticker cache use are gated, and the release script refuses an archive/upload. `KLIPY_REVIEW_PENDING=YES` alone does not enable media processing and is not accepted for packaging.
 - After approval, set `KLIPY_MEDIA_PROCESSING_APPROVED=YES` in the local build environment and implement any expiration/invalidation requirements supplied by KLIPY before distributing.
 
 ## Behavior
@@ -21,7 +21,7 @@ The migration uses KLIPY GIF API v1 for native and website search and trending. 
 
 ## Release
 
-Run `scripts/release-testflight.sh <number> --validate` to verify API access without accepting an unresolved media-processing approval. Archive/upload requires approval as described above. Review App Store privacy and metadata before a KLIPY release.
+Run `scripts/release-testflight.sh <number> --validate` to verify API access without accepting an unresolved media-processing approval. Archive/upload requires written approval (`KLIPY_MEDIA_PROCESSING_APPROVED=YES`) or internal-only testing (`KLIPY_INTERNAL_TESTING=YES`); `KLIPY_REVIEW_PENDING=YES` alone never enables media processing and is blocked for packaging. Review App Store privacy and metadata before a KLIPY release.
 
 ## Current terms and privacy review
 
@@ -39,4 +39,4 @@ The owner reproduced staging on iOS 27.0.1 in a blue iMessage conversation with 
 
 ## Owner-requested App Store review while approval is pending
 
-`KLIPY_REVIEW_PENDING=YES` enables the tested sharing path for an App Store review build without asserting provider approval. `KLIPY_MEDIA_PROCESSING_APPROVED` remains `NO` and `KLIPY_INTERNAL_TESTING` remains `NO`. The owner explicitly selected automatic App Store release while KLIPY’s reply is pending. App Store approval may therefore publish this build before provider approval arrives. This mode does not grant provider approval; it also enables the same selected-GIF download, local normalization, and persistent sticker cache as approval mode, so media processing is not disabled while approval is pending in this configuration.
+`KLIPY_REVIEW_PENDING=YES` is release timing metadata only. It does not enable the sharing path, selected-GIF download, local normalization, or sticker cache; `KlipyService.mediaProcessingEnabled` returns false unless `KLIPY_MEDIA_PROCESSING_APPROVED=YES` or `KLIPY_INTERNAL_TESTING=YES` is also set. `scripts/release-testflight.sh` blocks archive/upload with `KLIPY_REVIEW_PENDING=YES` alone, so a public review build cannot ship with unapproved or broken processing. Set `KLIPY_MEDIA_PROCESSING_APPROVED=YES` only after written KLIPY approval; that mode does not grant provider approval by itself.

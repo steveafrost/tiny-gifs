@@ -16,7 +16,7 @@
 
 ## Submission gates
 
-1. **KLIPY approval:** obtain written approval for local media resizing/re-encoding and selected-GIF caching, or explicitly choose to hold the release. Build 52’s `KLIPY_REVIEW_PENDING=YES` is not provider approval.
+1. **KLIPY approval:** obtain written approval for local media resizing/re-encoding and selected-GIF caching, or explicitly choose to hold the release. Build 52’s `KLIPY_REVIEW_PENDING=YES` is not provider approval, and release packaging now requires `KLIPY_MEDIA_PROCESSING_APPROVED=YES` or internal-only testing.
 2. **App Privacy:** complete the questionnaire from KLIPY’s current privacy policy and terms, including search terms, IP/request metadata, identifiers, usage data, and diagnostics. Do not infer a final label.
 3. **Screenshots:** capture the current expanded Messages drawer with real KLIPY trending/search results. Add the current keyboard and host app captures. Do not substitute old GIPHY or 1.5-row drawer captures.
 4. **App Review contact:** enter the owner-approved reviewer name, email, and phone. No demo account is required by the app.

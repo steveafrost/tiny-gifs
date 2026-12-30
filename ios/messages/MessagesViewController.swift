@@ -9,6 +9,7 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
     private let attribution = UILabel()
     private let retryButton = UIButton(type: .system)
     private let picker = TinyGIFPickerViewController()
+    var mediaProcessingEnabledProvider: () -> Bool = { KlipyService.isMediaProcessingEnabled }
     private var sendState = TinyGIFSendState()
     private var sendContext = TinyGIFSendContext()
     private var sendTask: Task<Void, Never>?
@@ -110,8 +111,8 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
         picker.search(searchBar.text ?? "")
     }
 
-    private func send(_ item: GIFPickerItem) {
-        guard KlipyService.isMediaProcessingEnabled else {
+    func send(_ item: GIFPickerItem) {
+        guard mediaProcessingEnabledProvider() else {
             setStatus("GIF sharing is not available yet")
             return
         }

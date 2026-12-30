@@ -20,6 +20,10 @@ Modes:
   --validate  Verify that a KLIPY key is available and accepted.
   --archive   Create and inspect a signed archive with the supplied build number.
   --upload    Archive, inspect, and upload to App Store Connect.
+
+Public archive/upload requires KLIPY_MEDIA_PROCESSING_APPROVED=YES for written
+approval, or KLIPY_INTERNAL_TESTING=YES for internal-only TestFlight. Review-pending
+alone never enables media processing and is blocked for packaging.
 USAGE
 }
 
@@ -38,6 +42,14 @@ case "$mode" in
   --validate|--archive|--upload) ;;
   *) usage >&2; exit 64 ;;
 esac
+
+media_approved="${KLIPY_MEDIA_PROCESSING_APPROVED:-NO}"
+internal_testing="${KLIPY_INTERNAL_TESTING:-NO}"
+review_pending="${KLIPY_REVIEW_PENDING:-NO}"
+if [[ "$mode" != "--validate" && "$media_approved" != "YES" && "$internal_testing" != "YES" ]]; then
+  echo "Blocked: compact KLIPY sharing requires written KLIPY approval for local media processing and caching. Set KLIPY_MEDIA_PROCESSING_APPROVED=YES only after written approval, or use KLIPY_INTERNAL_TESTING=YES for internal-only TestFlight. KLIPY_REVIEW_PENDING=YES does not grant approval." >&2
+  exit 65
+fi
 
 api_key="${KLIPY_API_KEY:-}"
 if [[ -z "$api_key" ]]; then
@@ -81,14 +93,6 @@ if [[ "$mode" == "--upload" ]] && ! command -v asc >/dev/null 2>&1; then
   exit 69
 fi
 
-media_approved="${KLIPY_MEDIA_PROCESSING_APPROVED:-NO}"
-internal_testing="${KLIPY_INTERNAL_TESTING:-NO}"
-review_pending="${KLIPY_REVIEW_PENDING:-NO}"
-if [[ "$media_approved" != "YES" && "$internal_testing" != "YES" && "$review_pending" != "YES" ]]; then
-  echo "Compact KLIPY sharing requires written KLIPY approval for local media processing. Set KLIPY_MEDIA_PROCESSING_APPROVED=YES only after approval." >&2
-  exit 65
-fi
-
 build_config="$workdir/ReleaseOverrides.xcconfig"
 # Keep this file private: Info.plist variable substitution embeds the API key in the
 # product, but it must not land in source control or command-line build logs.
@@ -108,7 +112,7 @@ if [[ "$internal_testing" == "YES" ]]; then
 fi
 
 if [[ "$review_pending" == "YES" ]]; then
-  echo "App Store review build: KLIPY approval remains pending. App Store release follows the owner-selected setting."
+  echo "App Store review timing flag set; it does not grant KLIPY media-processing approval."
 fi
 
 archive="$root/build/TinyGIFs-${build_number}.xcarchive"

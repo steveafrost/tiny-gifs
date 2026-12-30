@@ -81,8 +81,13 @@ enum KlipyService {
         Bundle.main.object(forInfoDictionaryKey: "KLIPY_MEDIA_PROCESSING_APPROVED") as? String == "YES"
     }
 
+    /// KLIPY_REVIEW_PENDING is release timing metadata only. It must never
+    /// unlock local download, normalization, or cache use without written
+    /// provider approval; internal-only TestFlight evaluation is the only
+    /// unapproved allowance and stays restricted by the export option.
     static func mediaProcessingEnabled(approved: Bool, internalTesting: Bool, reviewPending: Bool = false) -> Bool {
-        approved || internalTesting || reviewPending
+        _ = reviewPending
+        return approved || internalTesting
     }
     static var isMediaProcessingEnabled: Bool {
         mediaProcessingEnabled(
@@ -118,8 +123,11 @@ enum KlipyService {
     }
 
     // Only the selected GIF is downloaded. Previews use provider URLs directly.
-    static func localGIFURL(for gif: KlipyGIF) async throws -> URL {
-        guard isMediaProcessingEnabled else { throw KlipyServiceError.sharingUnavailable }
+    static func localGIFURL(
+        for gif: KlipyGIF,
+        processingEnabled: Bool = isMediaProcessingEnabled
+    ) async throws -> URL {
+        guard processingEnabled else { throw KlipyServiceError.sharingUnavailable }
         let (data, response) = try await session.data(from: gif.tinyGIFURL)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw KlipyServiceError.unavailable }
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent("klipy-\(UUID().uuidString).gif")
