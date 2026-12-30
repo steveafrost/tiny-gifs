@@ -376,6 +376,8 @@ final class CatalogIntegrityTests: XCTestCase {
     }
 
     func testMessagesDrawerDoesNotClaimSentWhenMessagesOnlyStagesTheGIF() {
+        XCTAssertEqual(TinyGIFDrawerLayout.readyStatusMessage, "Tap a GIF, then tap Send")
+        XCTAssertFalse(TinyGIFDrawerLayout.readyStatusMessage.localizedCaseInsensitiveContains("sent"))
         XCTAssertEqual(TinyGIFDrawerLayout.addedStatusMessage, "GIF added. Tap Send")
         XCTAssertFalse(TinyGIFDrawerLayout.addedStatusMessage.localizedCaseInsensitiveContains("sent"))
     }
@@ -477,7 +479,7 @@ final class CatalogIntegrityTests: XCTestCase {
         XCTAssertEqual(controller.items.count, 1)
         XCTAssertFalse(controller.isRetryAvailable)
         XCTAssertEqual(retryStates.last, false)
-        XCTAssertEqual(statuses.last, "Tap a tiny GIF to send it")
+        XCTAssertEqual(statuses.last, TinyGIFDrawerLayout.readyStatusMessage)
         XCTAssertEqual(attempts, 2)
     }
 

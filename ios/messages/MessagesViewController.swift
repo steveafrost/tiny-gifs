@@ -31,7 +31,7 @@ final class MessagesViewController: MSMessagesAppViewController, UISearchBarDele
         searchBar.accessibilityIdentifier = "tiny-gifs.search"
         searchBar.translatesAutoresizingMaskIntoConstraints = false
 
-        statusLabel.text = "Tap a GIF to send it"
+        statusLabel.text = TinyGIFDrawerLayout.readyStatusMessage
         statusLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         statusLabel.textColor = .secondaryLabel
         statusLabel.lineBreakMode = .byTruncatingTail
@@ -347,7 +347,7 @@ final class TinyGIFPickerViewController: UIViewController, UICollectionViewDataS
                 }
                 self.items.append(contentsOf: loaded)
                 self.setRetryAvailable(false)
-                self.onStatusChange?("Tap a tiny GIF to send it")
+                self.onStatusChange?(TinyGIFDrawerLayout.readyStatusMessage)
                 self.collectionView.reloadData()
             } catch {
                 guard !Task.isCancelled,

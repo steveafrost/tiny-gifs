@@ -22,6 +22,10 @@ enum TinyGIFDrawerLayout {
         succeeded
     }
 
+    /// The Messages extension can stage the GIF in the compose field, where the
+    /// user must tap Send. Copy must never promise that one tap sends it.
+    static let readyStatusMessage = "Tap a GIF, then tap Send"
+
     /// Apple's send completion only accepts the sticker for the compose field;
     /// automatic delivery is not guaranteed, so copy must not claim "sent".
     static let addedStatusMessage = "GIF added. Tap Send"
