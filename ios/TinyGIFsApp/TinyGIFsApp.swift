@@ -68,7 +68,7 @@ private struct TinyGIFsSetupView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Your tiny signal is ready")
                         .font(.headline.weight(.semibold))
-                    Text("No setup is required to use the Messages drawer.")
+                    Text("Use the Messages drawer in any iMessage conversation.")
                         .font(.subheadline)
                         .foregroundStyle(Color.mutedOnDark)
                 }
@@ -108,7 +108,7 @@ private struct TinyGIFsSetupView: View {
 
             SetupStep(number: "01", title: "Open a conversation", detail: "Tap the plus button, then choose tiny gifs from the app drawer.")
             SetupStep(number: "02", title: "Search KLIPY in the drawer", detail: "Browse trending GIFs or ask for the reaction you actually mean.")
-            SetupStep(number: "03", title: "Choose a GIF, then Send", detail: "Choose a compact animated attachment, then tap the Messages Send button.")
+            SetupStep(number: "03", title: "Choose a GIF, then Send", detail: "Choose a compact GIF, then tap the Messages Send button.")
         }
         .padding(16)
         .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
