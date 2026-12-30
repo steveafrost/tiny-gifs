@@ -195,14 +195,14 @@ final class CatalogIntegrityTests: XCTestCase {
         )
         let starter = try XCTUnwrap(strip.arrangedSubviews.first as? UIButton)
         starter.sendActions(for: .touchUpInside)
-        XCTAssertEqual(status.text, "Turn on Full Access to copy. Typing stays local.")
+        XCTAssertEqual(status.text, "Turn on Full Access. Typing stays local.")
         XCTAssertNil(UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif"))
 
         let searchButton = try XCTUnwrap(
             viewWithIdentifier("tiny-gifs.keyboard.searchButton", in: controller.view) as? UIButton
         )
         searchButton.sendActions(for: .touchUpInside)
-        XCTAssertEqual(status.text, "Full Access enables KLIPY search. Typing stays local.")
+        XCTAssertEqual(status.text, "Turn on Full Access. Typing stays local.")
     }
 
     @MainActor
@@ -289,6 +289,93 @@ final class CatalogIntegrityTests: XCTestCase {
         }
         XCTAssertNotNil(UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif"))
         XCTAssertEqual(status.text, "Copied — paste in the conversation ✓")
+    }
+
+    @MainActor
+    func testKeyboardStatusTextFitsAt197ptAcrossWidths() async throws {
+        for width in [402.0, 390.0, 375.0] {
+            UIPasteboard.general.items = []
+            let controller = makeKeyboard(height: 197, width: width)
+            controller.fullAccessProvider = { false }
+            controller.isConfiguredProvider = { true }
+            controller.viewWillAppear(false)
+
+            let status = try XCTUnwrap(
+                viewWithIdentifier("tiny-gifs.keyboard.status", in: controller.view) as? UILabel
+            )
+            for string in KeyboardStatus.all {
+                status.text = string
+                controller.view.layoutIfNeeded()
+                assertStatusFits(status, context: "all-\(width)-\(string)")
+            }
+            let searchButton = try XCTUnwrap(
+                viewWithIdentifier("tiny-gifs.keyboard.searchButton", in: controller.view) as? UIButton
+            )
+            let strip = try XCTUnwrap(
+                viewWithIdentifier("tiny-gifs.keyboard.strip", in: controller.view) as? UIStackView
+            )
+
+            searchButton.sendActions(for: .touchUpInside)
+            controller.view.layoutIfNeeded()
+            assertStatusFits(status, context: "search-denied-\(width)")
+
+            if let starter = strip.arrangedSubviews.first as? UIButton {
+                starter.sendActions(for: .touchUpInside)
+                controller.view.layoutIfNeeded()
+                assertStatusFits(status, context: "copy-denied-\(width)")
+            }
+        }
+
+        UIPasteboard.general.items = []
+        let controller = makeKeyboard(height: 197, width: 402)
+        controller.fullAccessProvider = { true }
+        controller.isConfiguredProvider = { true }
+        controller.mediaProcessingEnabledProvider = { true }
+        controller.searchPageLoader = { _ in
+            try self.klipyPage(ids: ["1", "2", "3", "4", "5", "6", "7", "8"], hasNext: false)
+        }
+        controller.viewWillAppear(false)
+        let status = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.status", in: controller.view) as? UILabel
+        )
+        let searchField = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.search", in: controller.view) as? UITextField
+        )
+        let searchButton = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.searchButton", in: controller.view) as? UIButton
+        )
+        searchField.text = "cat"
+        searchButton.sendActions(for: .touchUpInside)
+        await waitUntil { status.text == "Powered By KLIPY — tap to copy" }
+        controller.view.layoutIfNeeded()
+        assertStatusFits(status, context: "search-results-402")
+
+        let strip = try XCTUnwrap(
+            viewWithIdentifier("tiny-gifs.keyboard.strip", in: controller.view) as? UIStackView
+        )
+        let source = try animatedGIF(frameCount: 2)
+        controller.klipySourceURLProvider = { _ in source }
+        let resultButton = try XCTUnwrap(strip.arrangedSubviews.first as? UIButton)
+        resultButton.sendActions(for: .touchUpInside)
+        await waitUntil(timeout: 6) {
+            UIPasteboard.general.data(forPasteboardType: "com.compuserve.gif") != nil
+                && status.text?.hasPrefix("Copied") == true
+        }
+        controller.view.layoutIfNeeded()
+        assertStatusFits(status, context: "copied-402")
+    }
+
+    @MainActor
+    private func assertStatusFits(_ status: UILabel, context: String) {
+        let text = status.text ?? ""
+        let font = status.font ?? .systemFont(ofSize: 11, weight: .semibold)
+        let needed = (text as NSString).size(withAttributes: [.font: font]).width
+        let minimumLegibleScale = 0.88
+        let minimumNeeded = needed * minimumLegibleScale
+        XCTAssertLessThanOrEqual(
+            minimumNeeded, status.bounds.width + 0.5,
+            "Status would shrink or truncate at \(context): \(text)"
+        )
     }
 
     func testMessagesDrawerRequestsExpandedPresentationWithoutAPartialRowLimit() {

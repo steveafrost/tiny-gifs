@@ -79,6 +79,30 @@ enum KeyboardLayer: Equatable {
     var showsShift: Bool { self == .letters }
 }
 
+enum KeyboardStatus {
+    static let typingLocal = "Typing stays local"
+    static let ready = "Search KLIPY or tap a starter"
+    static let fullAccessPrompt = "Turn on Full Access. Typing stays local."
+    static let localUnavailable = "Local GIF unavailable"
+    static let searchNotConfigured = "GIF search is not available yet."
+    static let searchNeedsQuery = "Type a search and tap Search"
+    static let searching = "Searching KLIPY…"
+    static let unavailable = "KLIPY is unavailable. Try again."
+    static let noResults = "No GIFs found — try again"
+    static let results = "Powered By KLIPY — tap to copy"
+    static let sharingUnavailable = "GIF sharing is not available yet"
+    static let preparing = "Preparing GIF…"
+    static let copyFailed = "Couldn’t copy that GIF"
+    static let copied = "Copied — paste in the conversation ✓"
+
+    /// Every visible keyboard status, for compact-height text-fit regression checks.
+    static let all: [String] = [
+        typingLocal, ready, fullAccessPrompt, localUnavailable, searchNotConfigured,
+        searchNeedsQuery, searching, unavailable, noResults, results,
+        sharingUnavailable, preparing, copyFailed, copied
+    ]
+}
+
 /// The keyboard is rendered in the system keyboard's limited height. Keep the
 /// character data here so the three layers stay testable without UIKit.
 enum KeyboardLayout {

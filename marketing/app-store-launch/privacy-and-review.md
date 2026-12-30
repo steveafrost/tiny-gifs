@@ -1,13 +1,14 @@
 # App Privacy and App Review preparation
 
-This document is a source-backed preparation aid, not legal advice and not a substitute for the current App Store Connect privacy questionnaire. It reflects the KLIPY implementation in build 52.
+This document is a source-backed preparation aid, not legal advice and not a substitute for the current App Store Connect privacy questionnaire. It reflects the KLIPY implementation in the current source.
 
 ## Observed behavior in the current source
 
 | Behavior | Source evidence | App Store review implication |
 | --- | --- | --- |
 | KLIPY trending/search requests | `ios/Shared/KlipyService.swift` | Requests include the KLIPY API key, `content_filter=high`, `locale=us`, `format_filter=gif`, pagination, and the user-entered search term when searching. |
-| Downloading selected KLIPY media | `ios/Shared/KlipyService.swift`, `ios/messages/TinyGIFAttachmentRenderer.swift` | Only the selected GIF is downloaded to a temporary local file and normalized to a 288×288 animated sticker. KLIPY API terms restrict caching/storing content beyond search-result thumbnails; local resizing/re-encoding requires written approval. |
+| Downloading selected KLIPY media | `ios/Shared/KlipyService.swift`, `ios/messages/TinyGIFAttachmentRenderer.swift` | Only the selected GIF is downloaded to a temporary local file and normalized to a 288×288 animated sticker. The original download is removed, but the normalized sticker is stored in the app's Caches/TinyGIFAttachments directory and reused by identifier until iOS purges it; there is no explicit expiry. KLIPY API terms restrict caching/storing content beyond search-result thumbnails; local resizing/re-encoding and this persistent normalized cache require written approval. |
+| Release media-processing gate | `ios/Shared/KlipyService.swift`, build Info.plist flags | A default build with `KLIPY_MEDIA_PROCESSING_APPROVED=NO`, `KLIPY_INTERNAL_TESTING=NO`, and `KLIPY_REVIEW_PENDING=NO` blocks selected-GIF download before any request. A review build with `KLIPY_REVIEW_PENDING=YES` (or internal testing) enables the same download, normalization, and persistent cache path even though provider approval stays `NO`. |
 | Optional keyboard search and copy boundary | `ios/TinyGIFsKeyboard/KeyboardViewController.swift` | Keyboard KLIPY search and GIF copying are blocked until Full Access is enabled; typing and the bundled reaction strip remain available. |
 | Selected GIF pasteboard copy | `ios/TinyGIFsKeyboard/KeyboardViewController.swift` | The keyboard writes the GIF selected by the user to the system pasteboard. |
 | Typed text behavior | `KeyboardViewController.swift` inserts/deletes requested keys; no context-read API was found in the inspected source | Do not claim the keyboard sends typed text. Verify this remains true after future changes. |

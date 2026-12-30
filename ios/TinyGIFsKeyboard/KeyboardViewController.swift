@@ -193,7 +193,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func refreshFullAccessState() {
         let granted = isFullAccessEnabled
-        statusLabel.text = granted ? "Search KLIPY or tap a starter" : "Typing stays local"
+        statusLabel.text = granted ? KeyboardStatus.ready : KeyboardStatus.typingLocal
         if !granted {
             showStarterReactions()
         }
@@ -377,7 +377,7 @@ final class KeyboardViewController: UIInputViewController {
                 fileExtension: "gif",
                 bundle: resourceBundle
             ) else {
-                setStatus("Local GIF unavailable")
+                setStatus(KeyboardStatus.localUnavailable)
                 return
             }
             copyNormalizedGIF(
@@ -386,7 +386,7 @@ final class KeyboardViewController: UIInputViewController {
                 copy: copyGeneration.begin()
             )
         case .explainFullAccess:
-            setStatus("Turn on Full Access to copy. Typing stays local.")
+            setStatus(KeyboardStatus.fullAccessPrompt)
         }
     }
 
@@ -397,19 +397,19 @@ final class KeyboardViewController: UIInputViewController {
         searchTask = nil
         let search = searchSession.submit(query)
         guard isFullAccessEnabled else {
-            setStatus("Full Access enables KLIPY search. Typing stays local.")
+            setStatus(KeyboardStatus.fullAccessPrompt)
             return
         }
         guard isConfiguredProvider() else {
-            setStatus("GIF search is not available yet.")
+            setStatus(KeyboardStatus.searchNotConfigured)
             return
         }
         guard let search else {
             showStarterReactions()
-            setStatus("Type a search and tap Search")
+            setStatus(KeyboardStatus.searchNeedsQuery)
             return
         }
-        setStatus("Searching KLIPY…")
+        setStatus(KeyboardStatus.searching)
         let loader = searchPageLoader
         searchTask = Task { [weak self] in
             do {
@@ -424,7 +424,7 @@ final class KeyboardViewController: UIInputViewController {
                     guard let self, !Task.isCancelled, self.searchSession.isCurrent(search) else { return }
                     self.searchTask = nil
                     self.showStarterReactions()
-                    self.setStatus("KLIPY is unavailable. Try again.")
+                    self.setStatus(KeyboardStatus.unavailable)
                 }
             }
         }
@@ -433,7 +433,7 @@ final class KeyboardViewController: UIInputViewController {
     @MainActor private func showKlipy(_ gifs: [KlipyGIF]) {
         guard !gifs.isEmpty else {
             showStarterReactions()
-            setStatus("No GIFs found — try another search")
+            setStatus(KeyboardStatus.noResults)
             return
         }
         assetStrip.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -454,21 +454,21 @@ final class KeyboardViewController: UIInputViewController {
             button.addAction(UIAction { [weak self] _ in self?.copyKlipy(gif) }, for: .touchUpInside)
             assetStrip.addArrangedSubview(button)
         }
-        setStatus("Powered By KLIPY — tap to copy")
+        setStatus(KeyboardStatus.results)
     }
 
     private func copyKlipy(_ gif: KlipyGIF) {
         guard isFullAccessEnabled else {
-            setStatus("Turn on Full Access to copy. Typing stays local.")
+            setStatus(KeyboardStatus.fullAccessPrompt)
             return
         }
         guard mediaProcessingEnabledProvider() else {
-            setStatus("GIF sharing is not available yet")
+            setStatus(KeyboardStatus.sharingUnavailable)
             return
         }
         let copy = copyGeneration.begin()
         let sourceProvider = klipySourceURLProvider
-        setStatus("Preparing GIF…")
+        setStatus(KeyboardStatus.preparing)
         Task { [weak self] in
             do {
                 let sourceURL = try await sourceProvider(gif)
@@ -483,7 +483,7 @@ final class KeyboardViewController: UIInputViewController {
             } catch {
                 await MainActor.run {
                     guard let self, self.copyGeneration.isCurrent(copy) else { return }
-                    self.setStatus("Couldn’t copy that GIF")
+                    self.setStatus(KeyboardStatus.copyFailed)
                 }
             }
         }
@@ -495,7 +495,7 @@ final class KeyboardViewController: UIInputViewController {
         alreadyPreparing: Bool = false,
         copy: UInt
     ) {
-        if !alreadyPreparing { setStatus("Preparing GIF…") }
+        if !alreadyPreparing { setStatus(KeyboardStatus.preparing) }
         Task { [weak self] in
             defer { if alreadyPreparing { try? FileManager.default.removeItem(at: sourceURL) } }
             do {
@@ -506,12 +506,12 @@ final class KeyboardViewController: UIInputViewController {
                 await MainActor.run {
                     guard let self, self.copyGeneration.isCurrent(copy) else { return }
                     UIPasteboard.general.setData(data, forPasteboardType: "com.compuserve.gif")
-                    self.setStatus("Copied — paste in the conversation ✓")
+                    self.setStatus(KeyboardStatus.copied)
                 }
             } catch {
                 await MainActor.run {
                     guard let self, self.copyGeneration.isCurrent(copy) else { return }
-                    self.setStatus("Couldn’t copy that GIF")
+                    self.setStatus(KeyboardStatus.copyFailed)
                 }
             }
         }

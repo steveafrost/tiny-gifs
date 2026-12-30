@@ -15,7 +15,7 @@ The migration uses KLIPY GIF API v1 for native and website search and trending. 
 - Paging uses `page` and `has_next`. Native searches fetch 24 results; the keyboard fetches 8, respecting KLIPY's minimum page size.
 - Search queries preserve submitted text. Requests use `content_filter=high`, `locale=us`, and `format_filter=gif`.
 - Result order is preserved. Unsupported ads or incomplete records fail the page instead of silently removing results. Configure a GIF-only, non-ad integration in the Partner Panel; ad rendering is not implemented.
-- The grid loads the provider's small GIF previews directly. Only the selected full GIF is downloaded into a temporary local file, which is removed after processing.
+- The grid loads the provider's small GIF previews directly. Only the selected full GIF is downloaded into a temporary local file, which is removed after processing. The normalized 288×288 sticker is then written to the app's Caches/TinyGIFAttachments directory and reused by identifier; iOS may purge it, and the app has no explicit cache expiry.
 - Attribution is visible as “Powered by KLIPY”; search placeholders say “Search KLIPY”. The app itself does not create a customer account or send typed text, but KLIPY receives search terms, media requests, IP address, and request metadata under its own privacy policy.
 - The existing 288×288 encoder preserves all frames where possible, reduces palette detail before frames, and retains both endpoints and full duration when reduction is necessary.
 
@@ -39,4 +39,4 @@ The owner reproduced staging on iOS 27.0.1 in a blue iMessage conversation with 
 
 ## Owner-requested App Store review while approval is pending
 
-`KLIPY_REVIEW_PENDING=YES` enables the tested sharing path for an App Store review build without asserting provider approval. `KLIPY_MEDIA_PROCESSING_APPROVED` remains `NO` and `KLIPY_INTERNAL_TESTING` remains `NO`. The owner explicitly selected automatic App Store release while KLIPY’s reply is pending. App Store approval may therefore publish this build before provider approval arrives. This mode does not grant provider approval.
+`KLIPY_REVIEW_PENDING=YES` enables the tested sharing path for an App Store review build without asserting provider approval. `KLIPY_MEDIA_PROCESSING_APPROVED` remains `NO` and `KLIPY_INTERNAL_TESTING` remains `NO`. The owner explicitly selected automatic App Store release while KLIPY’s reply is pending. App Store approval may therefore publish this build before provider approval arrives. This mode does not grant provider approval; it also enables the same selected-GIF download, local normalization, and persistent sticker cache as approval mode, so media processing is not disabled while approval is pending in this configuration.
