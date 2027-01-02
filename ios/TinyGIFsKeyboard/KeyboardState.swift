@@ -89,7 +89,7 @@ enum KeyboardStatus {
     static let searching = "Searching KLIPY…"
     static let unavailable = "KLIPY is unavailable. Try again."
     static let noResults = "No GIFs found — try again"
-    static let results = "Powered By KLIPY — tap to copy"
+    static let results = "Tap a GIF to copy"
     static let sharingUnavailable = "GIF sharing is not available yet"
     static let preparing = "Preparing GIF…"
     static let copyFailed = "Couldn’t copy that GIF"

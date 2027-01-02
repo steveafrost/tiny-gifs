@@ -295,7 +295,7 @@ final class CatalogIntegrityTests: XCTestCase {
         await waitUntil { strip.arrangedSubviews.count == 8 && strip.arrangedSubviews.first?.accessibilityLabel == "Title 1" }
         XCTAssertEqual(strip.arrangedSubviews.count, 8)
         XCTAssertEqual(strip.arrangedSubviews.first?.accessibilityLabel, "Title 1")
-        XCTAssertEqual(status.text, "Powered By KLIPY — tap to copy")
+        XCTAssertEqual(status.text, "Tap a GIF to copy")
         controller.view.layoutIfNeeded()
         XCTAssertLessThanOrEqual(
             root.arrangedSubviews.map(\.frame.maxY).max() ?? 0,
@@ -371,7 +371,7 @@ final class CatalogIntegrityTests: XCTestCase {
         )
         searchField.text = "cat"
         searchButton.sendActions(for: .touchUpInside)
-        await waitUntil { status.text == "Powered By KLIPY — tap to copy" }
+        await waitUntil { status.text == "Tap a GIF to copy" }
         controller.view.layoutIfNeeded()
         assertStatusFits(status, context: "search-results-402")
 
